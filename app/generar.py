@@ -1,0 +1,556 @@
+"""Generador del reporte de gastos.
+
+Lee los gastos capturados desde el Atajo de iPhone (iCloud Drive/Gastos/gastos.csv),
+los MSI iniciales, los gastos fijos y la configuración; calcula periodos (15 a 14)
+y ciclos de cada tarjeta (corte a corte); escribe el Excel y la página web.
+
+Uso:  python app/generar.py
+"""
+from __future__ import annotations
+
+import calendar
+import csv
+import json
+import os
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, asdict, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+CONFIG = RAIZ / "config.json"
+MSI_INICIALES = RAIZ / "data" / "msi_iniciales.csv"
+SALIDA = RAIZ / "reporte"
+PLANTILLA_WEB = Path(__file__).resolve().parent / "plantilla.html"
+
+ENCABEZADO_GASTOS = "fecha|tarjeta|categoria|descripcion|monto|meses"
+PERIODOS_FUTUROS = 3
+MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+# ---------------------------------------------------------------- fechas
+
+def dia_seguro(anio: int, mes: int, dia: int) -> date:
+    return date(anio, mes, min(dia, calendar.monthrange(anio, mes)[1]))
+
+
+def sumar_meses(anio: int, mes: int, n: int) -> tuple[int, int]:
+    total = anio * 12 + (mes - 1) + n
+    return total // 12, total % 12 + 1
+
+
+def inicio_periodo(d: date, dia_inicio: int) -> date:
+    if d.day >= dia_inicio:
+        return dia_seguro(d.year, d.month, dia_inicio)
+    a, m = sumar_meses(d.year, d.month, -1)
+    return dia_seguro(a, m, dia_inicio)
+
+
+def fin_periodo(inicio: date, dia_inicio: int) -> date:
+    a, m = sumar_meses(inicio.year, inicio.month, 1)
+    return dia_seguro(a, m, dia_inicio) - timedelta(days=1)
+
+
+def corte_del_ciclo(d: date, dia_corte: int) -> date:
+    """Fecha de corte del estado de cuenta en el que cae un cargo hecho el día d."""
+    corte = dia_seguro(d.year, d.month, dia_corte)
+    if d <= corte:
+        return corte
+    a, m = sumar_meses(d.year, d.month, 1)
+    return dia_seguro(a, m, dia_corte)
+
+
+def fmt_fecha(d: date) -> str:
+    return f"{d.day} {MESES[d.month - 1]} {d.year}"
+
+
+def etiqueta_periodo(ini: date, fin: date) -> str:
+    if ini.year == fin.year:
+        return f"{ini.day} {MESES[ini.month - 1]} – {fin.day} {MESES[fin.month - 1]} {fin.year}"
+    return f"{fmt_fecha(ini)} – {fmt_fecha(fin)}"
+
+
+# ---------------------------------------------------------------- datos
+
+@dataclass
+class Movimiento:
+    fecha: date            # fecha en que cuenta (compra, mensualidad = día de corte, fijo = día programado)
+    tarjeta: str
+    categoria: str
+    descripcion: str
+    monto: float
+    tipo: str              # gasto | msi | fijo
+    programado: bool = False
+    parcialidad: str = ""  # "3/12"
+    por_confirmar: bool = False
+    periodo: str = ""
+    corte: str = ""        # corte del ciclo de la tarjeta (ISO) o ""
+    origen: str = ""       # g:<línea de gastos.csv> | m:<fila de msi_iniciales> | f:<índice del fijo>
+
+
+@dataclass
+class CompraMSI:
+    tarjeta: str
+    descripcion: str
+    categoria: str
+    monto_original: float
+    mensualidad: float
+    meses: int
+    fecha_compra: str
+    pagos: list = field(default_factory=list)  # fechas ISO de cada mensualidad
+    origen: str = ""
+
+
+def cargar_config() -> dict:
+    if not CONFIG.exists():  # primera vez: parte del ejemplo (config.json es personal y no se versiona)
+        texto = (RAIZ / "config.ejemplo.json").read_text(encoding="utf-8")
+        ejemplo = json.loads(texto)
+        hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+        inicio = inicio_periodo(hoy, ejemplo.get("dia_inicio_periodo", 15)).isoformat()
+        CONFIG.write_text(texto.replace(f'"inicio": "{ejemplo["inicio"]}"', f'"inicio": "{inicio}"', 1), encoding="utf-8")
+    with open(CONFIG, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def carpeta_icloud(cfg: dict) -> Path:
+    """Carpeta compartida con el iPhone. Si no está iCloud, usa una carpeta local de prueba."""
+    if os.environ.get("GASTOS_CARPETA"):  # para pruebas
+        return Path(os.environ["GASTOS_CARPETA"])
+    if cfg.get("carpeta_icloud"):
+        return Path(os.path.expandvars(os.path.expanduser(cfg["carpeta_icloud"])))
+    home = Path.home()
+    for base in (home / "iCloudDrive", home / "iCloud Drive"):
+        if base.exists():
+            return base / "Gastos"
+    return RAIZ / "datos_locales"
+
+
+def numero(texto: str) -> float:
+    t = str(texto).strip().replace("$", "").replace(" ", "")
+    if "," in t and "." in t:
+        t = t.replace(",", "")
+    elif "," in t:
+        # "176,44" (coma decimal) vs "1,234" (miles)
+        partes = t.split(",")
+        t = t.replace(",", ".") if len(partes[-1]) in (1, 2) else t.replace(",", "")
+    return float(t) if t else 0.0
+
+
+def leer_fecha(texto: str) -> date:
+    t = texto.strip()
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d/%m/%Y %H:%M"):
+        try:
+            return datetime.strptime(t, fmt).date()
+        except ValueError:
+            pass
+    raise ValueError(f"fecha no reconocida: {texto!r}")
+
+
+def leer_gastos(ruta: Path) -> tuple[list[dict], list[str]]:
+    gastos, errores = [], []
+    if not ruta.exists():
+        return gastos, errores
+    with open(ruta, encoding="utf-8-sig") as f:
+        for n, linea in enumerate(f, 1):
+            linea = linea.strip()
+            if not linea or linea.lower().startswith("fecha|"):
+                continue
+            partes = [p.strip() for p in linea.split("|")]
+            if len(partes) < 5:
+                errores.append(f"línea {n}: faltan campos → {linea}")
+                continue
+            try:
+                meses_txt = partes[5] if len(partes) > 5 else ""
+                gastos.append({
+                    "linea": n,
+                    "texto": linea,
+                    "fecha_txt": partes[0],
+                    "fecha": leer_fecha(partes[0]),
+                    "tarjeta": partes[1],
+                    "categoria": partes[2],
+                    "descripcion": partes[3],
+                    "monto": numero(partes[4]),
+                    "meses": int(numero(meses_txt)) if meses_txt else 1,
+                })
+            except ValueError as e:
+                errores.append(f"línea {n}: {e} → {linea}")
+    return gastos, errores
+
+
+# ---------------------------------------------------------------- cálculo
+
+def construir(cfg: dict, gastos: list[dict], hoy: date):
+    dia_ini = cfg.get("dia_inicio_periodo", 15)
+    inicio = date.fromisoformat(cfg["inicio"])
+    tarjetas = {t["nombre"]: t for t in cfg["tarjetas"]}
+    movs: list[Movimiento] = []
+    compras_msi: list[CompraMSI] = []
+    avisos: list[str] = []
+
+    per_actual = inicio_periodo(hoy, dia_ini)
+    a, m = sumar_meses(per_actual.year, per_actual.month, PERIODOS_FUTUROS)
+    horizonte = fin_periodo(dia_seguro(a, m, dia_ini), dia_ini)
+
+    def corte_de(tarjeta: str, d: date) -> date | None:
+        t = tarjetas.get(tarjeta)
+        if not t or t.get("tipo") != "credito" or not t.get("corte"):
+            return None
+        return corte_del_ciclo(d, t["corte"])
+
+    # Gastos capturados desde el iPhone
+    for g in gastos:
+        if g["tarjeta"] not in tarjetas:
+            avisos.append(f"Tarjeta desconocida en gastos.csv: {g['tarjeta']!r}")
+        if g["meses"] > 1:
+            primer_corte = corte_de(g["tarjeta"], g["fecha"])
+            if primer_corte is None:
+                avisos.append(f"{g['descripcion']}: meses en tarjeta sin corte ({g['tarjeta']}); se toma de contado")
+            else:
+                mens = round(g["monto"] / g["meses"], 2)
+                compra = CompraMSI(g["tarjeta"], g["descripcion"], g["categoria"], g["monto"], mens,
+                                   g["meses"], g["fecha"].isoformat(), origen=f"g:{g['linea']}")
+                for k in range(g["meses"]):
+                    a, m = sumar_meses(primer_corte.year, primer_corte.month, k)
+                    fc = dia_seguro(a, m, tarjetas[g["tarjeta"]]["corte"])
+                    monto = round(g["monto"] - mens * (g["meses"] - 1), 2) if k == g["meses"] - 1 else mens
+                    movs.append(Movimiento(fc, g["tarjeta"], g["categoria"], g["descripcion"], monto, "msi",
+                                           programado=fc > hoy, parcialidad=f"{k + 1}/{g['meses']}",
+                                           origen=f"g:{g['linea']}"))
+                    compra.pagos.append(fc.isoformat())
+                compras_msi.append(compra)
+                continue
+        movs.append(Movimiento(g["fecha"], g["tarjeta"], g["categoria"], g["descripcion"], g["monto"], "gasto",
+                               origen=f"g:{g['linea']}"))
+
+    # MSI que ya venían de los estados de cuenta
+    if MSI_INICIALES.exists():
+        with open(MSI_INICIALES, encoding="utf-8-sig") as f:
+            for fila_msi, r in enumerate(csv.DictReader(f)):
+                t = tarjetas.get(r["tarjeta"])
+                if not t:
+                    avisos.append(f"MSI con tarjeta desconocida: {r['tarjeta']}")
+                    continue
+                base = date.fromisoformat(r["corte_del_pago_actual"])
+                actual, total = int(r["pago_actual"]), int(r["total_pagos"])
+                mens = numero(r["mensualidad"])
+                nombre = r["nombre_sugerido"] or r["descripcion_banco"]
+                compra = CompraMSI(r["tarjeta"], nombre, r["categoria"], numero(r["monto_original"]), mens,
+                                   total, r["fecha_compra"], origen=f"m:{fila_msi}")
+                for k in range(1, total + 1):
+                    a, m = sumar_meses(base.year, base.month, k - actual)
+                    fc = dia_seguro(a, m, t["corte"])
+                    compra.pagos.append(fc.isoformat())
+                    if k >= actual:
+                        movs.append(Movimiento(fc, r["tarjeta"], r["categoria"], nombre, mens, "msi",
+                                               programado=fc > hoy, parcialidad=f"{k}/{total}",
+                                               origen=f"m:{fila_msi}"))
+                compras_msi.append(compra)
+
+    # Gastos fijos, mes por mes, hasta el horizonte
+    for i_fijo, fx in enumerate(cfg.get("gastos_fijos", [])):
+        if not fx.get("activo", True):
+            continue
+        desde = date.fromisoformat(fx["desde"]) if fx.get("desde") else inicio
+        hasta = date.fromisoformat(fx["hasta"]) if fx.get("hasta") else horizonte
+        a, m = inicio.year, inicio.month
+        while True:
+            d = dia_seguro(a, m, fx["dia"])
+            if d > horizonte:
+                break
+            if desde <= d <= hasta and d >= inicio:
+                movs.append(Movimiento(d, fx["tarjeta"], fx["categoria"], fx["nombre"], float(fx["monto"]), "fijo",
+                                       programado=d > hoy, por_confirmar=bool(fx.get("por_confirmar")),
+                                       origen=f"f:{i_fijo}"))
+            a, m = sumar_meses(a, m, 1)
+
+    # Asignar periodo y ciclo; descartar lo anterior al inicio o posterior al horizonte
+    finales = []
+    for mv in movs:
+        if mv.fecha < inicio or mv.fecha > horizonte:
+            continue
+        mv.periodo = inicio_periodo(mv.fecha, dia_ini).isoformat()
+        c = corte_de(mv.tarjeta, mv.fecha)
+        mv.corte = c.isoformat() if c else ""
+        finales.append(mv)
+    finales.sort(key=lambda x: (x.fecha, x.tarjeta, x.descripcion))
+
+    # Lista de periodos
+    periodos = []
+    p = inicio_periodo(inicio, dia_ini)
+    while p <= horizonte:
+        f = fin_periodo(p, dia_ini)
+        periodos.append({
+            "id": p.isoformat(), "inicio": p.isoformat(), "fin": f.isoformat(),
+            "etiqueta": etiqueta_periodo(p, f),
+            "estado": "actual" if p == per_actual else ("futuro" if p > per_actual else "pasado"),
+        })
+        a, m = sumar_meses(p.year, p.month, 1)
+        p = dia_seguro(a, m, dia_ini)
+
+    return finales, compras_msi, periodos, avisos
+
+
+def resumen_compras_msi(compras: list[CompraMSI], hoy: date) -> list[dict]:
+    salida = []
+    for c in compras:
+        pagados = sum(1 for p in c.pagos if p <= hoy.isoformat())
+        restantes = c.meses - pagados
+        if restantes <= 0:
+            continue
+        salida.append({
+            "tarjeta": c.tarjeta, "descripcion": c.descripcion, "categoria": c.categoria, "origen": c.origen,
+            "fecha_compra": c.fecha_compra,
+            "monto_original": c.monto_original, "mensualidad": c.mensualidad, "meses": c.meses,
+            "pagados": pagados, "restantes": restantes,
+            # min(): la última mensualidad absorbe el redondeo (50 / 3 → 16.67 + 16.67 + 16.66)
+            "saldo_pendiente": round(min(c.mensualidad * restantes,
+                                         c.monto_original - c.mensualidad * pagados)
+                                     if c.monto_original > 0 else c.mensualidad * restantes, 2),
+            "ultimo_pago": c.pagos[-1] if c.pagos else "",
+        })
+    salida.sort(key=lambda x: (x["tarjeta"], x["ultimo_pago"]))
+    return salida
+
+
+# ---------------------------------------------------------------- catálogo para el iPhone
+
+def escribir_catalogo(cfg: dict, carpeta: Path, gastos: list[dict], movs: list[Movimiento]):
+    """catalogo.json + desc/<categoria>.txt que lee el Atajo para mostrar opciones."""
+    carpeta.mkdir(parents=True, exist_ok=True)
+    (carpeta / "desc").mkdir(exist_ok=True)
+    activas = [t["nombre"] for t in cfg["tarjetas"] if t.get("activa", True)]
+    cats = {c["nombre"]: c["id"] for c in cfg["categorias"]}
+    with open(carpeta / "catalogo.json", "w", encoding="utf-8") as f:
+        json.dump({"tarjetas": activas, "lista_categorias": list(cats), "categorias": cats},
+                  f, ensure_ascii=False, indent=1)
+
+    por_cat: dict[str, set[str]] = defaultdict(set)
+    for g in gastos:
+        por_cat[g["categoria"]].add(g["descripcion"])
+    for mv in movs:
+        if mv.tipo != "msi":
+            por_cat[mv.categoria].add(mv.descripcion)
+    for nombre, cid in cats.items():
+        ruta = carpeta / "desc" / f"{cid}.txt"
+        existentes = set()
+        if ruta.exists():
+            existentes = {l.strip() for l in ruta.read_text(encoding="utf-8-sig").splitlines() if l.strip()}
+        todas = sorted((existentes | por_cat.get(nombre, set())) - {""}, key=str.lower)
+        # Sin salto final ni \r: el Atajo pone "+Nueva" en la línea siguiente y no debe quedar una opción vacía
+        contenido = "\n".join(todas)
+        if not ruta.exists() or ruta.read_bytes() != contenido.encode("utf-8"):
+            ruta.write_text(contenido, encoding="utf-8", newline="\n")
+
+    gastos_csv = carpeta / "gastos.csv"
+    if not gastos_csv.exists():
+        gastos_csv.write_text(ENCABEZADO_GASTOS + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- Excel
+
+def escribir_excel(cfg, movs: list[Movimiento], msi: list[dict], periodos: list[dict], ruta: Path):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    negrita = Font(bold=True)
+    relleno = PatternFill("solid", fgColor="E8EEF7")
+    moneda = '"$"#,##0.00'
+
+    def encabezar(ws, columnas, fila=1):
+        for i, c in enumerate(columnas, 1):
+            celda = ws.cell(fila, i, c)
+            celda.font = negrita
+            celda.fill = relleno
+
+    def anchos(ws, valores):
+        for i, w in enumerate(valores, 1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+
+    # Resumen por periodo
+    ws = wb.active
+    ws.title = "Resumen"
+    presupuesto = cfg["presupuesto_periodo"]
+    cats = [c["nombre"] for c in cfg["categorias"]]
+    tarjetas = [t["nombre"] for t in cfg["tarjetas"]]
+    fila = 1
+    for p in periodos:
+        if p["estado"] == "futuro" and p != next((x for x in periodos if x["estado"] == "futuro"), None):
+            continue
+        dentro = [m for m in movs if m.periodo == p["id"]]
+        total = sum(m.monto for m in dentro)
+        ws.cell(fila, 1, f"Periodo {p['etiqueta']}" + ("  (en curso)" if p["estado"] == "actual" else
+                                                       "  (proyección)" if p["estado"] == "futuro" else "")).font = Font(bold=True, size=13)
+        fila += 1
+        for etiqueta, valor in (("Gastado", total), ("Presupuesto", presupuesto), ("Restante", presupuesto - total)):
+            ws.cell(fila, 1, etiqueta).font = negrita
+            ws.cell(fila, 2, valor).number_format = moneda
+            fila += 1
+        fila += 1
+        encabezar(ws, ["Categoría", "Monto", "%"], fila)
+        fila += 1
+        por_cat = defaultdict(float)
+        for m in dentro:
+            por_cat[m.categoria] += m.monto
+        for c, v in sorted(por_cat.items(), key=lambda x: -x[1]):
+            ws.cell(fila, 1, c)
+            ws.cell(fila, 2, v).number_format = moneda
+            ws.cell(fila, 3, v / total if total else 0).number_format = "0.0%"
+            fila += 1
+        fila += 1
+        encabezar(ws, ["Tarjeta", "Monto"], fila)
+        fila += 1
+        por_t = defaultdict(float)
+        for m in dentro:
+            por_t[m.tarjeta] += m.monto
+        for t in tarjetas:
+            if por_t.get(t):
+                ws.cell(fila, 1, t)
+                ws.cell(fila, 2, por_t[t]).number_format = moneda
+                fila += 1
+        fila += 2
+    anchos(ws, [32, 16, 10])
+
+    # Movimientos
+    ws = wb.create_sheet("Movimientos")
+    encabezar(ws, ["Fecha", "Periodo", "Tarjeta", "Corte", "Categoría", "Descripción", "Parcialidad", "Tipo", "Monto", "Estado"])
+    etiquetas = {p["id"]: p["etiqueta"] for p in periodos}
+    for i, m in enumerate(movs, 2):
+        ws.cell(i, 1, m.fecha).number_format = "dd/mm/yyyy"
+        ws.cell(i, 2, etiquetas.get(m.periodo, m.periodo))
+        ws.cell(i, 3, m.tarjeta)
+        if m.corte:
+            ws.cell(i, 4, date.fromisoformat(m.corte)).number_format = "dd/mm/yyyy"
+        ws.cell(i, 5, m.categoria)
+        ws.cell(i, 6, m.descripcion)
+        ws.cell(i, 7, m.parcialidad)
+        ws.cell(i, 8, {"gasto": "Gasto", "msi": "Meses", "fijo": "Fijo"}[m.tipo])
+        ws.cell(i, 9, m.monto).number_format = moneda
+        ws.cell(i, 10, "Programado" if m.programado else ("Por confirmar" if m.por_confirmar else ""))
+    ws.auto_filter.ref = f"A1:J{max(len(movs) + 1, 2)}"
+    ws.freeze_panes = "A2"
+    anchos(ws, [12, 22, 16, 12, 22, 32, 11, 9, 13, 14])
+
+    # MSI
+    ws = wb.create_sheet("Meses sin intereses")
+    encabezar(ws, ["Tarjeta", "Descripción", "Categoría", "Monto original", "Mensualidad", "Pagados", "Meses", "Restantes", "Saldo pendiente", "Último pago"])
+    for i, c in enumerate(msi, 2):
+        valores = [c["tarjeta"], c["descripcion"], c["categoria"], c["monto_original"], c["mensualidad"],
+                   c["pagados"], c["meses"], c["restantes"], c["saldo_pendiente"], date.fromisoformat(c["ultimo_pago"])]
+        for j, v in enumerate(valores, 1):
+            celda = ws.cell(i, j, v)
+            if j in (4, 5, 9):
+                celda.number_format = moneda
+            if j == 10:
+                celda.number_format = "dd/mm/yyyy"
+    n = len(msi) + 2
+    ws.cell(n, 1, "Total").font = negrita
+    ws.cell(n, 5, f"=SUM(E2:E{n - 1})").number_format = moneda
+    ws.cell(n, 9, f"=SUM(I2:I{n - 1})").number_format = moneda
+    ws.freeze_panes = "A2"
+    anchos(ws, [16, 28, 18, 15, 13, 9, 8, 10, 15, 12])
+
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        wb.save(ruta)
+    except PermissionError:
+        alterna = ruta.with_name(ruta.stem + " (nuevo).xlsx")
+        wb.save(alterna)
+        print(f"  ! El Excel estaba abierto; se guardó como {alterna.name}")
+
+
+# ---------------------------------------------------------------- web
+
+def escribir_web(cfg, movs, msi, periodos, avisos, hoy: date, ruta: Path):
+    datos = {
+        "generado": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "hoy": hoy.isoformat(),
+        "presupuesto": cfg["presupuesto_periodo"],
+        "tarjetas": [{k: t.get(k) for k in ("nombre", "tipo", "corte", "dias_para_pagar")} for t in cfg["tarjetas"] if t.get("activa", True)],
+        "categorias": [c["nombre"] for c in cfg["categorias"]],
+        "periodos": periodos,
+        "movimientos": [{**asdict(m), "fecha": m.fecha.isoformat()} for m in movs],
+        "msi": msi,
+        "avisos": avisos,
+    }
+    html = PLANTILLA_WEB.read_text(encoding="utf-8")
+    json_txt = json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")
+    html = html.replace("/*__DATOS__*/null", json_txt)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(html, encoding="utf-8")
+
+
+# ---------------------------------------------------------------- para el sitio web (servidor.py)
+
+def calcular(escribir_archivos_iphone: bool = True) -> dict:
+    """Todo lo que necesita el sitio: config, gastos crudos (editables) y lo calculado."""
+    cfg = cargar_config()
+    hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+    carpeta = carpeta_icloud(cfg)
+    gastos, errores = leer_gastos(carpeta / "gastos.csv")
+    movs, compras, periodos, avisos = construir(cfg, gastos, hoy)
+    if escribir_archivos_iphone:
+        escribir_catalogo(cfg, carpeta, gastos, movs)
+    msi_iniciales = []
+    if MSI_INICIALES.exists():
+        with open(MSI_INICIALES, encoding="utf-8-sig") as f:
+            msi_iniciales = list(csv.DictReader(f))
+    descripciones: dict[str, list[str]] = {}
+    for c in cfg["categorias"]:
+        ruta = carpeta / "desc" / f"{c['id']}.txt"
+        if ruta.exists():
+            descripciones[c["nombre"]] = [l.strip() for l in ruta.read_text(encoding="utf-8-sig").splitlines() if l.strip()]
+    return {
+        "generado": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "hoy": hoy.isoformat(),
+        "carpeta": str(carpeta),
+        "config": cfg,
+        "gastos": [{**{k: v for k, v in g.items() if k != "fecha"}, "fecha": g["fecha"].isoformat(),
+                    "id": f"g:{g['linea']}"} for g in gastos],
+        "movimientos": [{**asdict(m), "fecha": m.fecha.isoformat()} for m in movs],
+        "msi": resumen_compras_msi(compras, hoy),
+        "msi_iniciales": msi_iniciales,
+        "periodos": periodos,
+        "avisos": errores + avisos,
+        "descripciones": descripciones,
+    }
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    cfg = cargar_config()
+    hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+    carpeta = carpeta_icloud(cfg)
+    gastos, errores = leer_gastos(carpeta / "gastos.csv")
+    movs, compras, periodos, avisos = construir(cfg, gastos, hoy)
+    avisos = errores + avisos
+    msi = resumen_compras_msi(compras, hoy)
+
+    escribir_catalogo(cfg, carpeta, gastos, movs)
+    escribir_excel(cfg, movs, msi, periodos, SALIDA / "Reporte Gastos.xlsx")
+    escribir_web(cfg, movs, msi, periodos, avisos, hoy, SALIDA / "index.html")
+
+    actual = next(p for p in periodos if p["estado"] == "actual")
+    total = sum(m.monto for m in movs if m.periodo == actual["id"])
+    print(f"Carpeta del iPhone: {carpeta}")
+    print(f"Gastos capturados: {len(gastos)} · movimientos calculados: {len(movs)}")
+    print(f"Periodo actual {actual['etiqueta']}: ${total:,.2f} de ${cfg['presupuesto_periodo']:,.2f}")
+    for a in avisos:
+        print("  ! " + a)
+    print(f"Listo → {SALIDA / 'index.html'}")
+    try:
+        import alertas
+        texto = alertas.escribir_alertas()["texto"]
+        if texto:
+            print("Alertas para el iPhone:\n  " + texto.replace("\n", "\n  "))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! No se pudieron escribir las alertas: {e}")
+
+
+if __name__ == "__main__":
+    main()

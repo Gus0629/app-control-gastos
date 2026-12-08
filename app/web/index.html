@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de Gastos</title>
+<style>
+  :root {
+    --page: #f6f7f9; --card: #ffffff; --text: #191919; --muted: #666666; --line: #e7e7e7; --axis: #c2c2c2;
+    --accent: #257de0; --accent-soft: #e6effb;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894;          /* Gastos · Fijos · Meses (orden fijo) */
+    --seq: #257de0;
+    --good: #006c10; --warn: #b26b00; --bad: #dc3c3d; --warn-soft: #fff4e0; --bad-soft: #fdecec;
+    --side: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #0b0b0b; --card: #191919; --text: #efefef; --muted: #9c9c9c; --line: #303030; --axis: #474747;
+            --accent: #338ced; --accent-soft: #1c2c44; --s1: #338ced; --s2: #e76624; --s3: #00a888; --seq: #338ced;
+            --good: #53c556; --warn: #f2a600; --bad: #eb6263; --warn-soft: #33270f; --bad-soft: #3a1a1a; --side: #131313; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--page); color: var(--text); }
+  button, select, input { font: inherit; color: inherit; }
+  select, input { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); min-width: 0; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .btn { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.peligro { color: var(--bad); }
+  .btn.mini { padding: 3px 9px; font-size: 13px; }
+  .icono { border: none; background: none; cursor: pointer; padding: 2px 6px; border-radius: 6px; color: var(--muted); font-size: 15px; }
+  .icono:hover { background: var(--accent-soft); color: var(--accent); }
+
+  /* layout */
+  .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+  nav { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px; position: sticky; top: 0; height: 100vh; }
+  nav .marca { font-weight: 700; font-size: 17px; padding: 0 10px 18px; }
+  nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; color: var(--text); text-decoration: none; margin-bottom: 2px; }
+  nav a:hover { background: var(--accent-soft); }
+  nav a.activo { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  nav .pie { position: absolute; bottom: 16px; left: 22px; right: 12px; font-size: 12px; color: var(--muted); }
+  main { padding: 22px 26px 60px; max-width: 1200px; width: 100%; min-width: 0; }
+  .barra-sup { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .barra-sup h1 { font-size: 22px; margin: 0; }
+  .barra-sup .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; }
+    nav { position: sticky; top: 0; z-index: 5; height: auto; display: flex; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
+    nav .marca, nav .pie { display: none; }
+    nav a { white-space: nowrap; margin: 0 2px; }
+    main { padding: 16px 12px 60px; }
+  }
+
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; gap: 14px; }
+  .grid > * { min-width: 0; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom: 14px; }
+  .dos { grid-template-columns: 1fr 1fr; }
+  .tres { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  @media (max-width: 900px) { .dos { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+  .grid > .card { margin-bottom: 0; }
+  .kpi .v { font-size: 25px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .bien { color: var(--good); } .mal { color: var(--bad); } .ojo { color: var(--warn); }
+
+  /* presupuesto apilado */
+  .apilada { position: relative; display: flex; gap: 2px; height: 22px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; margin: 10px 0 6px; }
+  .apilada > div { height: 100%; }
+  .apilada > div:last-child { border-radius: 0 4px 4px 0; }
+  .apilada .prog { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.45) 0 4px, transparent 4px 8px); }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+  .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .marca-pres { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+
+  .fila-cat { display: grid; grid-template-columns: minmax(110px, 180px) minmax(30px, 1fr) auto 40px; gap: 10px; align-items: center; padding: 4px 0; font-size: 14px; cursor: pointer; border-radius: 6px; }
+  .fila-cat:hover { background: var(--accent-soft); }
+  .barrita { height: 8px; background: var(--accent-soft); border-radius: 4px; overflow: hidden; }
+  .barrita > div { height: 100%; background: var(--seq); border-radius: 0 4px 4px 0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr.prog td { color: var(--muted); }
+  tr.total td { font-weight: 650; }
+  td input, td select { padding: 4px 6px; width: 100%; }
+  .scroll { overflow-x: auto; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); margin-left: 4px; white-space: nowrap; }
+  .tag.prog { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
+  .tag.conf { background: var(--warn-soft); color: var(--warn); }
+  .tag.mal { background: var(--bad-soft); color: var(--bad); }
+  .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+  .avisos { border-color: var(--warn); background: var(--warn-soft); }
+  .avisos li { margin: 2px 0; }
+  .lista-simple { list-style: none; padding: 0; margin: 0; }
+  .lista-simple li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .lista-simple li:last-child { border-bottom: none; }
+  .avance { width: 80px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .tarjeta-card .cifra { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tarjeta-card .linea { display: flex; justify-content: space-between; font-size: 14px; padding: 3px 0; }
+  .vacio { color: var(--muted); padding: 14px 0; text-align: center; }
+
+  /* gráfica de periodos */
+  .chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(60px, 1fr); gap: 14px; align-items: end; height: 220px; position: relative; padding-top: 18px; border-bottom: 1px solid var(--axis); }
+  .col { display: flex; flex-direction: column-reverse; gap: 2px; height: 100%; justify-content: flex-start; cursor: default; position: relative; }
+  .col > div { width: 100%; max-width: 56px; margin: 0 auto; }
+  .col > div:last-child { border-radius: 4px 4px 0 0; }
+  .etq-col { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(60px, 1fr); gap: 14px; font-size: 12px; color: var(--muted); text-align: center; margin-top: 6px; }
+  .linea-pres { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--muted); pointer-events: none; }
+  .linea-pres span { position: absolute; right: 0; top: -18px; font-size: 11px; color: var(--muted); background: var(--card); padding: 0 4px; }
+  .valor-col { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  #tip { position: fixed; z-index: 50; pointer-events: none; background: var(--card); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.15); border-radius: 8px; padding: 7px 10px; font-size: 13px; display: none; max-width: 280px; }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--card); color: var(--text); width: min(460px, 94vw); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog form { padding: 20px; }
+  .campo { display: grid; gap: 4px; margin-bottom: 12px; }
+  .campo label { font-size: 13px; color: var(--muted); }
+  .campo input, .campo select { width: 100%; }
+  .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pie-dialogo { display: flex; gap: 8px; justify-content: space-between; margin-top: 16px; }
+  .error { color: var(--bad); font-size: 13px; min-height: 18px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--page); padding: 9px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 60; }
+  .segmentos { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+  .segmentos button { border: none; background: none; padding: 7px 14px; cursor: pointer; border-right: 1px solid var(--line); }
+  .segmentos button:last-child { border-right: none; }
+  .segmentos button.activo { background: var(--accent); color: #fff; font-weight: 600; }
+  .fila-cat.atenuada { opacity: .35; }
+  .fila-cat.elegida { background: var(--accent-soft); }
+  .pila { display: flex; gap: 2px; height: 12px; }
+  .pila > div { height: 100%; }
+  .pila > div:last-child { border-radius: 0 4px 4px 0; }
+  .rec { border-left: 4px solid var(--line); padding: 10px 14px; margin: 10px 0; background: var(--page); border-radius: 0 8px 8px 0; }
+  .rec.alta { border-left-color: var(--bad); } .rec.media { border-left-color: var(--warn); } .rec.baja { border-left-color: var(--accent); }
+  .rec b { display: block; margin-bottom: 3px; }
+  .agente-panel { border-color: var(--accent); }
+  .agente-resultado { margin-top: 12px; padding: 10px 14px; background: var(--page); border-radius: 8px; font-size: 14px; }
+  .agente-resultado.error { color: var(--bad); }
+  .girando { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: gira .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  #chat-mensajes { display: flex; flex-direction: column; gap: 10px; min-height: 120px; max-height: 60vh; overflow-y: auto; padding: 6px 2px 12px; }
+  .burbuja { max-width: 85%; padding: 9px 13px; border-radius: 14px; font-size: 14.5px; line-height: 1.5; }
+  .burbuja p { margin: 0 0 6px; } .burbuja p:last-child { margin: 0; } .burbuja ul { margin: 4px 0 6px; padding-left: 20px; }
+  .burbuja.yo { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+  .burbuja.agente { align-self: flex-start; background: var(--page); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .burbuja.error { border-color: var(--bad); color: var(--bad); }
+  .chat-entrada { display: flex; gap: 8px; align-items: flex-end; }
+  .chat-entrada textarea { flex: 1; font: inherit; color: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); resize: vertical; }
+  .sugerencia { border: 1px solid var(--line); background: var(--card); border-radius: 16px; padding: 4px 11px; font-size: 13px; cursor: pointer; }
+  .sugerencia:hover { border-color: var(--accent); color: var(--accent); }
+  .seccion { display: none; }
+  .seccion.activa { display: block; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav id="menu">
+    <div class="marca">💰 Control de Gastos</div>
+    <a href="#resumen" data-s="resumen">📊 Resumen</a>
+    <a href="#movimientos" data-s="movimientos">🧾 Movimientos</a>
+    <a href="#tarjetas" data-s="tarjetas">💳 Tarjetas</a>
+    <a href="#msi" data-s="msi">📅 Meses sin intereses</a>
+    <a href="#fijos" data-s="fijos">🔁 Gastos fijos</a>
+    <a href="#historial" data-s="historial">📈 Historial</a>
+    <a href="#conciliacion" data-s="conciliacion">🔍 Conciliación <span class="tag mal" id="badge-conc" hidden></span></a>
+    <a href="#recomendaciones" data-s="recomendaciones">💡 Recomendaciones</a>
+    <a href="#chat" data-s="chat">💬 Preguntar al agente</a>
+    <a href="#ajustes" data-s="ajustes">⚙️ Ajustes</a>
+    <div class="pie" id="pie-menu"></div>
+  </nav>
+
+  <main>
+    <div class="barra-sup">
+      <h1 id="titulo">Resumen</h1>
+      <div class="acciones">
+        <select id="periodo" title="Periodo de pago (15 al 14)"></select>
+        <button class="btn" id="b-recargar" title="Volver a leer lo que llegó del iPhone">↻</button>
+        <button class="btn pri" id="b-nuevo">＋ Gasto</button>
+      </div>
+    </div>
+
+    <div class="card avisos" id="avisos" hidden><b>Avisos</b><ul id="lista-avisos"></ul></div>
+    <div class="card avisos" id="faltantes" hidden></div>
+
+    <!-- RESUMEN -->
+    <section class="seccion" id="s-resumen">
+      <div class="grid kpis">
+        <div class="card kpi"><div class="muted">Comprometido en el periodo</div><div class="v" id="k-total"></div><div class="s" id="k-total-s"></div></div>
+        <div class="card kpi"><div class="muted">Te queda</div><div class="v" id="k-resta"></div><div class="s" id="k-resta-s"></div></div>
+        <div class="card kpi"><div class="muted">Puedes gastar al día</div><div class="v" id="k-dia"></div><div class="s" id="k-dia-s"></div></div>
+        <div class="card kpi"><div class="muted">Gastos del día a día</div><div class="v" id="k-var"></div><div class="s" id="k-var-s"></div></div>
+      </div>
+
+      <div class="card">
+        <h2>Presupuesto del periodo</h2>
+        <div class="apilada" id="pres-barra"></div>
+        <div class="leyenda" id="pres-leyenda"></div>
+      </div>
+
+      <div class="grid dos">
+        <div class="card"><h2>Por categoría</h2><div id="r-categorias"></div><p class="muted">Toca una categoría para ver sus movimientos.</p></div>
+        <div>
+          <div class="card"><h2>Pagos de tarjeta</h2><ul class="lista-simple" id="r-pagos"></ul></div>
+          <div class="card"><h2>Próximos cargos (10 días)</h2><ul class="lista-simple" id="r-proximos"></ul></div>
+        </div>
+      </div>
+
+      <div class="grid dos">
+        <div class="card"><h2>Últimos gastos capturados</h2><div class="scroll"><table><tbody id="r-ultimos"></tbody></table></div></div>
+        <div class="card"><h2>En qué se va más</h2><ul class="lista-simple" id="r-top"></ul><p class="muted">Descripciones con más gasto en el periodo (sin fijos ni meses).</p></div>
+      </div>
+    </section>
+
+    <!-- MOVIMIENTOS -->
+    <section class="seccion" id="s-movimientos">
+      <div class="filtros">
+        <div class="segmentos" id="f-vista">
+          <button data-v="mes" class="activo">Mes (15 al 14)</button><button data-v="anio">Año calendario</button><button data-v="todo">Todo</button>
+        </div>
+        <select id="f-anio" hidden></select>
+        <span class="muted" id="f-rango"></span>
+      </div>
+      <div class="card">
+        <div class="filtros"><h2 style="margin:0; flex:1" id="g-cat-titulo">Por categoría</h2><span class="muted" id="g-cat-total"></span></div>
+        <div id="g-cat"></div>
+        <div class="leyenda" id="g-cat-leyenda" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <div class="filtros">
+          <select id="f-tarjeta"><option value="">Todas las tarjetas</option></select>
+          <select id="f-categoria"><option value="">Todas las categorías</option></select>
+          <select id="f-tipo"><option value="">Todos los tipos</option><option value="gasto">Gastos</option><option value="msi">Meses</option><option value="fijo">Fijos</option></select>
+          <input id="f-texto" placeholder="Buscar…" style="flex:1; min-width:140px">
+          <button class="btn mini" id="f-limpiar">Limpiar</button>
+        </div>
+        <div class="scroll"><table>
+          <thead><tr><th>Fecha</th><th>Tarjeta</th><th>Categoría</th><th>Descripción</th><th class="num">Monto</th><th></th></tr></thead>
+          <tbody id="t-movs"></tbody>
+        </table></div>
+        <p class="muted">Los gastos del iPhone se editan o borran con ✏️ / 🗑. Los fijos se cambian en <a href="#fijos">Gastos fijos</a>; los meses de estados de cuenta en <a href="#msi">Meses sin intereses</a>.</p>
+      </div>
+    </section>
+
+    <!-- TARJETAS -->
+    <section class="seccion" id="s-tarjetas">
+      <p class="muted" style="margin-top:0">Cada tarjeta de crédito va de corte a corte. "Por pagar" es lo que suma el último corte según lo registrado aquí (gastos + mensualidades + fijos); no incluye saldos anteriores, intereses ni lo que no hayas capturado.</p>
+      <div class="grid tres" id="g-tarjetas"></div>
+      <div class="card" id="detalle-tarjeta" hidden style="margin-top:14px">
+        <div class="filtros"><h2 style="margin:0; flex:1" id="dt-titulo"></h2><select id="dt-ciclo"></select></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th class="num">Monto</th></tr></thead>
+          <tbody id="dt-movs"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- MSI -->
+    <section class="seccion" id="s-msi">
+      <div class="grid kpis">
+        <div class="card kpi"><div class="muted">Mensualidades este periodo</div><div class="v" id="m-mes"></div><div class="s" id="m-mes-s"></div></div>
+        <div class="card kpi"><div class="muted">Saldo pendiente a meses</div><div class="v" id="m-saldo"></div><div class="s" id="m-saldo-s"></div></div>
+        <div class="card kpi"><div class="muted">Próximo en terminar</div><div class="v" id="m-prox" style="font-size:18px"></div><div class="s" id="m-prox-s"></div></div>
+      </div>
+      <div class="card">
+        <h2>Cuánto pagas de meses en cada periodo</h2>
+        <div id="m-chart"></div>
+        <p class="muted">Muestra cómo se va liberando tu presupuesto conforme terminan las compras a meses.</p>
+      </div>
+      <div class="card">
+        <div class="filtros"><h2 style="margin:0; flex:1">Compras a meses vigentes</h2>
+          <select id="m-f-tarjeta"><option value="">Todas las tarjetas</option></select>
+          <button class="btn pri mini" id="m-guardar" hidden>Guardar cambios</button></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Tarjeta</th><th style="min-width:180px">Descripción</th><th style="min-width:150px">Categoría</th><th class="num">Mensualidad</th><th>Avance</th><th class="num">Falta</th><th>Termina</th><th></th></tr></thead>
+          <tbody id="m-tabla"></tbody>
+        </table></div>
+        <p class="muted">Los nombres y categorías de las compras que venían en tus estados de cuenta se pueden cambiar aquí. Las que capturaste en el iPhone se editan con ✏️.</p>
+      </div>
+    </section>
+
+    <!-- FIJOS -->
+    <section class="seccion" id="s-fijos">
+      <div class="card">
+        <div class="filtros"><h2 style="margin:0; flex:1">Gastos fijos</h2>
+          <button class="btn mini" id="fx-agregar">＋ Agregar</button>
+          <button class="btn pri mini" id="fx-guardar">Guardar</button></div>
+        <div class="scroll"><table>
+          <thead><tr><th style="min-width:130px">Nombre</th><th style="min-width:100px">Monto</th><th style="min-width:130px">Tarjeta</th><th style="min-width:150px">Categoría</th><th>Día</th><th title="Activo">Activo</th><th title="Monto estimado">Por confirmar</th><th>Desde</th><th>Hasta</th><th></th></tr></thead>
+          <tbody id="fx-tabla"></tbody>
+        </table></div>
+        <p class="muted" id="fx-total"></p>
+        <p class="muted">Se registran solos cada mes el día indicado. "Por confirmar" marca un monto estimado. Para dar de baja uno sin borrarlo, quítale "Activo" o ponle fecha "Hasta".</p>
+      </div>
+    </section>
+
+    <!-- HISTORIAL -->
+    <section class="seccion" id="s-historial">
+      <div class="card">
+        <h2>Gasto por periodo</h2>
+        <div id="h-chart"></div>
+        <p class="muted">Los periodos futuros son proyección: solo incluyen fijos y mensualidades ya programadas.</p>
+      </div>
+      <div class="card">
+        <h2>Categorías por periodo</h2>
+        <div class="scroll"><table id="h-tabla"></table></div>
+      </div>
+    </section>
+
+    <!-- CONCILIACIÓN -->
+    <section class="seccion" id="s-conciliacion">
+      <div class="card agente-panel" data-tarea="conciliar">
+        <div class="filtros" style="margin:0"><button class="btn pri" data-ejecutar="conciliar">▶ Conciliar estados nuevos</button>
+          <span class="muted agente-estado" style="flex:1">El agente lee los PDF nuevos y los compara contra tus registros.</span></div>
+        <div class="agente-resultado" hidden></div>
+      </div>
+      <div class="card avisos" id="c-pendientes" hidden></div>
+      <div id="c-vacio" class="card" hidden>
+        <h2>Aún no hay estados de cuenta conciliados</h2>
+        <ol class="muted" style="line-height:1.8">
+          <li>Guarda el PDF del estado de cuenta en la carpeta <b>Estados de Cuenta</b> del proyecto, o desde el iPhone en <b>iCloud Drive › Gastos › Estados de cuenta</b>.</li>
+          <li>Dale clic a <b>▶ Conciliar estados nuevos</b> (arriba). También puedes escribir <code>/conciliar-estado</code> en Claude Code.</li>
+          <li>El agente lee el PDF, lo compara contra lo que registraste y el resultado aparece en esta pestaña.</li>
+        </ol>
+        <p class="muted">Usa tu plan actual de Claude; no tiene costo extra.</p>
+      </div>
+      <div id="c-contenido" hidden>
+        <div class="filtros"><select id="c-sel" style="min-width:240px"></select>
+          <label class="muted"><input type="checkbox" id="c-todos"> Mostrar también lo que coincide</label></div>
+        <div class="grid kpis">
+          <div class="card kpi"><div class="muted">El banco dice (cargos)</div><div class="v" id="c-banco"></div><div class="s" id="c-banco-s"></div></div>
+          <div class="card kpi"><div class="muted">Registrado en la plataforma</div><div class="v" id="c-plat"></div><div class="s" id="c-plat-s"></div></div>
+          <div class="card kpi"><div class="muted">Diferencia</div><div class="v" id="c-dif"></div><div class="s" id="c-dif-s"></div></div>
+          <div class="card kpi"><div class="muted">Pago para no generar intereses</div><div class="v" id="c-pago"></div><div class="s" id="c-pago-s"></div></div>
+        </div>
+        <div class="card avisos" id="c-notas" hidden></div>
+        <div class="card">
+          <h2 id="c-titulo-tabla">Por revisar</h2>
+          <div class="scroll"><table>
+            <thead><tr><th>Fecha</th><th>Descripción (banco)</th><th class="num">Monto</th><th>Resultado</th><th>En la plataforma</th><th></th></tr></thead>
+            <tbody id="c-items"></tbody>
+          </table></div>
+        </div>
+        <div class="card" id="c-pagos-card"><h2>Pagos y abonos del periodo</h2><ul class="lista-simple" id="c-pagos"></ul></div>
+      </div>
+    </section>
+
+    <!-- RECOMENDACIONES -->
+    <section class="seccion" id="s-recomendaciones">
+      <div class="card agente-panel" data-tarea="recomendaciones">
+        <div class="filtros" style="margin:0"><button class="btn pri" data-ejecutar="recomendaciones">▶ Actualizar recomendaciones</button>
+          <span class="muted agente-estado" style="flex:1">El agente analiza tus datos y deja aquí sus consejos.</span></div>
+        <div class="agente-resultado" hidden></div>
+      </div>
+      <div class="card" id="rc-agente"></div>
+      <div class="card"><h2>Alertas automáticas</h2><p class="muted" style="margin-top:-6px">Se calculan al momento con tus datos, sin usar al agente.</p><ul class="lista-simple" id="rc-alertas"></ul></div>
+    </section>
+
+    <!-- CHAT -->
+    <section class="seccion" id="s-chat">
+      <div class="card chat">
+        <div class="filtros"><span class="muted" style="flex:1">Pregúntale lo que quieras sobre tus gastos. Responde con tus datos; cada respuesta tarda unos 20–60 segundos.</span>
+          <button class="btn mini" id="chat-nueva">Nueva conversación</button></div>
+        <div id="chat-mensajes"></div>
+        <div id="chat-sugerencias" class="filtros"></div>
+        <form id="chat-form" class="chat-entrada">
+          <textarea id="chat-texto" rows="2" placeholder="Ej. ¿En qué gasté más este periodo?"></textarea>
+          <button class="btn pri" id="chat-enviar">Enviar</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section class="seccion" id="s-ajustes">
+      <div class="grid dos">
+        <div class="card">
+          <h2>Presupuesto</h2>
+          <div class="campo"><label>Presupuesto por periodo, incluye los gastos fijos</label>
+            <input id="a-pres" type="number" step="100" min="1"></div>
+          <button class="btn pri" id="a-guardar-pres">Guardar presupuesto</button>
+        </div>
+        <div class="card">
+          <h2>Reporte en Excel</h2>
+          <p class="muted">Genera <b>reporte/Reporte Gastos.xlsx</b> con el resumen, los movimientos y los meses sin intereses.</p>
+          <button class="btn" id="a-excel">Generar Excel</button>
+          <p class="muted" id="a-excel-r"></p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="filtros"><h2 style="margin:0; flex:1">Tarjetas</h2><button class="btn pri mini" id="a-guardar-tar">Guardar tarjetas</button></div>
+        <div class="scroll"><table>
+          <thead><tr><th>Tarjeta</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th>Activa</th></tr></thead>
+          <tbody id="a-tarjetas"></tbody>
+        </table></div>
+        <p class="muted">Una tarjeta inactiva deja de salir en el Atajo del iPhone, pero sus movimientos se conservan. Para dar de alta una tarjeta o categoría nueva, pídemelo (se edita config.json).</p>
+      </div>
+      <div class="card">
+        <h2>Archivos</h2>
+        <p class="muted" id="a-archivos"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Diálogo de gasto -->
+<dialog id="dlg">
+  <form method="dialog" id="frm">
+    <h2 id="dlg-titulo">Nuevo gasto</h2>
+    <div class="fila2">
+      <div class="campo"><label>Fecha</label><input type="datetime-local" id="g-fecha" required></div>
+      <div class="campo"><label>Monto</label><input type="number" id="g-monto" step="0.01" min="0.01" required inputmode="decimal"></div>
+    </div>
+    <div class="campo"><label>Tarjeta</label><select id="g-tarjeta" required></select></div>
+    <div class="campo"><label>Categoría</label><select id="g-categoria" required></select></div>
+    <div class="campo"><label>Descripción</label><input id="g-desc" list="g-desc-lista" required autocomplete="off"><datalist id="g-desc-lista"></datalist></div>
+    <div class="fila2">
+      <div class="campo"><label>Pago</label>
+        <select id="g-meses-sel">
+          <option value="1">Contado</option><option>3</option><option>6</option><option>9</option><option>12</option>
+          <option>15</option><option>18</option><option>24</option><option value="otro">Otro…</option>
+        </select></div>
+      <div class="campo" id="g-meses-otro-c" hidden><label>Número de meses</label><input type="number" id="g-meses-otro" min="2" max="48"></div>
+    </div>
+    <div class="muted" id="g-msi-info"></div>
+    <div class="error" id="g-error"></div>
+    <div class="pie-dialogo">
+      <button type="button" class="btn peligro" id="g-borrar">Borrar</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="g-cancelar">Cancelar</button>
+      <button type="submit" class="btn pri" id="g-guardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="tip"></div>
+<div id="toast"></div>
+
+<script>
+// ------------------------------------------------------------ utilidades
+const $ = id => document.getElementById(id);
+const almacen = (() => { try { localStorage.getItem("x"); return localStorage; } catch { const m = {}; return { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); } }; } })();
+const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const mx = n => (n || 0).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+const mx0 = n => (n || 0).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+const aFecha = iso => new Date(iso.slice(0, 10) + "T12:00:00");
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const f = s => { const d = aFecha(s); return `${d.getDate()} ${MES[d.getMonth()]}`; };
+const fa = s => { const d = aFecha(s); return `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}`; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sumar = xs => xs.reduce((a, m) => a + m.monto, 0);
+const sumaDe = (xs, k) => xs.reduce((a, x) => a + (+x[k] || 0), 0);
+const dias = (a, b) => Math.round((aFecha(b) - aFecha(a)) / 864e5);
+const sumarDias = (s, n) => { const d = aFecha(s); d.setDate(d.getDate() + n); return iso(d); };
+const TIPOS = { gasto: { n: "Gastos", c: "var(--s1)" }, fijo: { n: "Fijos", c: "var(--s2)" }, msi: { n: "Meses", c: "var(--s3)" } };
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 2600);
+}
+
+async function api(ruta, cuerpo) {
+  const r = await fetch(ruta, cuerpo === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const j = await r.json().catch(() => ({ error: "Respuesta no válida del servidor" }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// tooltip
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest("[data-tip]"), tip = $("tip");
+  if (!el) { tip.style.display = "none"; return; }
+  tip.innerHTML = el.dataset.tip; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
+  tip.style.top = (e.clientY + 14 + h > innerHeight ? e.clientY - h - 10 : e.clientY + 14) + "px";
+});
+
+// ------------------------------------------------------------ estado
+let D = null;            // datos del servidor
+let AG = null;           // resultados del agente (conciliaciones y recomendaciones)
+let concAgregar = null;  // {archivo, uid} cuando el diálogo agrega un cargo que faltaba
+let P = null;            // periodo elegido
+let cfg = null;
+let editandoFijos = false, msiCambios = {};
+
+function sinServidor(archivo) {
+  document.querySelectorAll(".seccion").forEach(x => x.classList.remove("activa"));
+  $("avisos").hidden = false;
+  $("avisos").innerHTML = `<h2 style="margin-bottom:8px">${archivo ? "Abriste el archivo directamente" : "El sitio no está encendido"}</h2>
+    <p style="margin:0 0 8px">Para que el sitio lea tus gastos, ábrelo con <b>abrir_sitio.bat</b>
+    (doble clic en la carpeta del proyecto). Se abre solo en <b>http://localhost:8765</b>. Deja abierta la ventana negra mientras lo usas.</p>
+    <p class="muted" style="margin:0">Si ya lo encendiste: <a href="http://localhost:8765/">abrir http://localhost:8765</a></p>`;
+}
+
+async function cargar(silencioso) {
+  if (!location.protocol.startsWith("http")) { sinServidor(true); return; }
+  try {
+    D = await api("/api/datos");
+  } catch (e) {
+    if (!D) sinServidor(false);
+    else if (!silencioso) toast("No se pudo leer: " + e.message);
+    return;
+  }
+  cfg = D.config;
+  try { AG = await api("/api/agente"); } catch { AG = { conciliaciones: [], recomendaciones: null, pdfs_pendientes: [] }; }
+  AG.estados_faltantes ||= [];
+  const porRevisar = AG.conciliaciones.reduce((a, c) => a + itemsPorRevisar(c).length, 0) + AG.pdfs_pendientes.length + AG.estados_faltantes.length;
+  $("badge-conc").hidden = !porRevisar; $("badge-conc").textContent = porRevisar;
+  const sel = $("periodo"), previo = sel.value;
+  sel.innerHTML = "";
+  for (const p of D.periodos)
+    sel.add(new Option(p.etiqueta + (p.estado === "actual" ? " · actual" : p.estado === "futuro" ? " · proyección" : ""), p.id));
+  sel.value = D.periodos.some(p => p.id === previo) ? previo : (D.periodos.find(p => p.estado === "actual") || D.periodos[0]).id;
+  llenarSelects();
+  $("pie-menu").textContent = `Actualizado ${D.generado.slice(11)}`;
+  $("avisos").hidden = !D.avisos.length;
+  $("lista-avisos").innerHTML = D.avisos.map(a => `<li>${esc(a)}</li>`).join("");
+  pintar();
+}
+
+function llenarSelects() {
+  const keep = (id, items, primero) => {
+    const s = $(id), v = s.value;
+    s.innerHTML = primero || "";
+    for (const x of items) s.add(new Option(x, x));
+    s.value = items.includes(v) ? v : (primero ? "" : items[0]);
+  };
+  const tarjetas = cfg.tarjetas.map(t => t.nombre), cats = cfg.categorias.map(c => c.nombre);
+  keep("f-tarjeta", tarjetas, '<option value="">Todas las tarjetas</option>');
+  keep("f-categoria", cats, '<option value="">Todas las categorías</option>');
+  keep("m-f-tarjeta", [...new Set(D.msi.map(m => m.tarjeta))], '<option value="">Todas las tarjetas</option>');
+}
+
+const movsPeriodo = () => D.movimientos.filter(m => m.periodo === P.id);
+
+// ------------------------------------------------------------ navegación
+const TITULOS = { resumen: "Resumen", movimientos: "Movimientos", tarjetas: "Tarjetas", msi: "Meses sin intereses",
+                  fijos: "Gastos fijos", historial: "Historial", conciliacion: "Conciliación de estados de cuenta",
+                  recomendaciones: "Recomendaciones", chat: "Preguntar al agente", ajustes: "Ajustes" };
+const CON_PERIODO = ["resumen", "movimientos"];
+function seccion() { const s = location.hash.slice(1); return TITULOS[s] ? s : "resumen"; }
+function pintar() {
+  if (!D) return;
+  P = D.periodos.find(p => p.id === $("periodo").value);
+  const s = seccion();
+  document.querySelectorAll(".seccion").forEach(x => x.classList.toggle("activa", x.id === "s-" + s));
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("activo", a.dataset.s === s));
+  $("titulo").textContent = TITULOS[s];
+  $("periodo").style.visibility = CON_PERIODO.includes(s) ? "visible" : "hidden";
+  pFaltantes(["resumen", "conciliacion"].includes(s));
+  ({ resumen: pResumen, movimientos: pMovimientos, tarjetas: pTarjetas, msi: pMSI, fijos: pFijos,
+     historial: pHistorial, conciliacion: pConciliacion, recomendaciones: pRecomendaciones, chat: pChat, ajustes: pAjustes })[s]();
+}
+addEventListener("hashchange", pintar);
+$("periodo").addEventListener("change", pintar);
+$("b-recargar").addEventListener("click", () => cargar().then(() => toast("Actualizado")));
+
+// ------------------------------------------------------------ tarjetas: ciclos
+function corteDe(fechaIso, dia) {
+  const d = aFecha(fechaIso);
+  const ult = (y, m) => new Date(y, m + 1, 0).getDate();
+  let c = new Date(d.getFullYear(), d.getMonth(), Math.min(dia, ult(d.getFullYear(), d.getMonth())), 12);
+  if (d > c) { const y = d.getFullYear(), m = d.getMonth() + 1; c = new Date(y, m, Math.min(dia, ult(y, m)), 12); }
+  return iso(c);
+}
+function corteAnterior(corte, dia) { const d = aFecha(corte); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  return iso(new Date(d.getFullYear(), d.getMonth(), Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()), 12)); }
+
+function infoTarjeta(t) {
+  const hoy = D.hoy;
+  const movs = D.movimientos.filter(m => m.tarjeta === t.nombre);
+  if (t.tipo !== "credito" || !t.corte) {
+    return { t, movs, debito: true, periodo: sumar(movs.filter(m => m.periodo === P.id)) };
+  }
+  const proxCorte = corteDe(hoy, t.corte);                 // ciclo en curso (corta hoy o después)
+  const ultCorte = corteAnterior(proxCorte, t.corte);      // ya cortó
+  const enCurso = movs.filter(m => m.corte === proxCorte);
+  const cortado = movs.filter(m => m.corte === ultCorte);
+  const limite = sumarDias(ultCorte, t.dias_para_pagar || 20);
+  const limiteProx = sumarDias(proxCorte, t.dias_para_pagar || 20);
+  return { t, movs, proxCorte, ultCorte, limite, limiteProx, enCurso, cortado,
+           aPagar: sumar(cortado), acumulado: sumar(enCurso.filter(m => !m.programado)), programado: sumar(enCurso.filter(m => m.programado)),
+           msiMes: sumar(enCurso.filter(m => m.tipo === "msi")), inicioDatos: cfg.inicio };
+}
+
+// ------------------------------------------------------------ RESUMEN
+function pResumen() {
+  const movs = movsPeriodo(), pres = cfg.presupuesto_periodo;
+  const total = sumar(movs), hecho = sumar(movs.filter(m => !m.programado)), porVenir = total - hecho;
+  const resta = pres - total;
+  const porTipo = k => sumar(movs.filter(m => m.tipo === k));
+  const actual = P.estado === "actual";
+  const diasRest = actual ? dias(D.hoy, P.fin) + 1 : 0;
+
+  $("k-total").textContent = mx(total);
+  $("k-total-s").innerHTML = P.estado === "futuro" ? "proyección" : `${mx(hecho)} ya cargado · ${mx(porVenir)} por venir`;
+  $("k-resta").textContent = mx(resta);
+  $("k-resta").className = "v " + (resta < 0 ? "mal" : resta < pres * .1 ? "ojo" : "bien");
+  $("k-resta-s").textContent = `${Math.round(total / pres * 100)}% de ${mx0(pres)}` + (resta < 0 ? " · te pasaste" : "");
+  if (actual) {
+    $("k-dia").textContent = resta > 0 ? mx(resta / diasRest) : mx(0);
+    $("k-dia-s").textContent = `${diasRest} día${diasRest === 1 ? "" : "s"} para el ${aFecha(sumarDias(P.fin, 1)).getDate()} ${MES[aFecha(sumarDias(P.fin, 1)).getMonth()]}`;
+  } else {
+    $("k-dia").textContent = "—";
+    $("k-dia-s").textContent = P.estado === "futuro" ? "periodo futuro" : "periodo cerrado";
+  }
+  const variables = movs.filter(m => m.tipo === "gasto");
+  $("k-var").textContent = mx(sumar(variables));
+  $("k-var-s").textContent = `${variables.length} gasto${variables.length === 1 ? "" : "s"} · fijos ${mx0(porTipo("fijo"))} · meses ${mx0(porTipo("msi"))}`;
+
+  // barra apilada contra presupuesto
+  const escala = Math.max(pres, total);
+  let html = "";
+  for (const k of ["gasto", "fijo", "msi"]) {
+    for (const prog of [false, true]) {
+      const v = sumar(movs.filter(m => m.tipo === k && m.programado === prog));
+      if (v > 0) html += `<div class="${prog ? "prog" : ""}" style="width:${v / escala * 100}%; background:${TIPOS[k].c}"
+        data-tip="<b>${TIPOS[k].n}${prog ? " por venir" : ""}</b><br>${mx(v)}"></div>`;
+    }
+  }
+  if (total > pres) html += `<div class="marca-pres" style="left:${pres / escala * 100}%" data-tip="Presupuesto ${mx(pres)}"></div>`;
+  $("pres-barra").innerHTML = html;
+  $("pres-leyenda").innerHTML = ["gasto", "fijo", "msi"].map(k => `<span><i style="background:${TIPOS[k].c}"></i>${TIPOS[k].n} ${mx0(porTipo(k))}</span>`).join("")
+    + `<span><i style="background:var(--accent-soft)"></i>Libre ${mx0(Math.max(0, resta))}</span><span>Rayado = programado, aún no se carga</span>`;
+
+  // categorías
+  const porCat = {};
+  for (const m of movs) porCat[m.categoria] = (porCat[m.categoria] || 0) + m.monto;
+  const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
+  const max = cats.length ? cats[0][1] : 1;
+  $("r-categorias").innerHTML = cats.length ? cats.map(([c, v]) => `
+    <div class="fila-cat" data-cat="${esc(c)}" data-tip="<b>${esc(c)}</b><br>${mx(v)} · ${(v / total * 100).toFixed(1)}% del periodo">
+      <div>${esc(c)}</div><div class="barrita"><div style="width:${(v / max * 100).toFixed(1)}%"></div></div>
+      <div class="num">${mx(v)}</div><div class="num muted">${(v / total * 100).toFixed(0)}%</div></div>`).join("")
+    : `<div class="vacio">Sin movimientos en este periodo.</div>`;
+  document.querySelectorAll("#r-categorias .fila-cat").forEach(el => el.onclick = () => {
+    $("f-categoria").value = el.dataset.cat; location.hash = "movimientos"; });
+
+  // pagos de tarjeta: los que vencen desde hoy
+  const pagos = [];
+  for (const t of cfg.tarjetas.filter(t => t.activa !== false && t.tipo === "credito")) {
+    const i = infoTarjeta(t);
+    if (i.aPagar > 0 && i.limite >= D.hoy) pagos.push({ t: t.nombre, monto: i.aPagar, fecha: i.limite, corte: i.ultCorte });
+    if (i.enCurso.length) pagos.push({ t: t.nombre, monto: sumar(i.enCurso), fecha: i.limiteProx, corte: i.proxCorte, futuro: true });
+  }
+  pagos.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  $("r-pagos").innerHTML = pagos.slice(0, 8).map(p => `<li><span><b>${esc(p.t)}</b><br><span class="muted">${p.futuro ? "ciclo en curso, corta" : "cortó"} ${f(p.corte)} · pagar antes del ${f(p.fecha)}</span></span>
+    <span class="num">${mx(p.monto)}${p.futuro ? '<br><span class="tag prog">acumulando</span>' : dias(D.hoy, p.fecha) <= 5 ? '<br><span class="tag mal">pronto</span>' : ""}</span></li>`).join("")
+    || `<li class="vacio">Sin pagos registrados.</li>`;
+
+  // próximos cargos
+  const hasta = sumarDias(D.hoy, 10);
+  const prox = D.movimientos.filter(m => m.programado && m.fecha <= hasta && m.tipo === "fijo");
+  const msiProx = {};
+  for (const m of D.movimientos.filter(m => m.programado && m.fecha <= hasta && m.tipo === "msi")) {
+    const k = m.tarjeta + m.fecha; (msiProx[k] ||= { tarjeta: m.tarjeta, fecha: m.fecha, monto: 0, n: 0 }); msiProx[k].monto += m.monto; msiProx[k].n++;
+  }
+  const items = [...prox.map(m => ({ fecha: m.fecha, txt: `${esc(m.descripcion)}${m.por_confirmar ? '<span class="tag conf">estimado</span>' : ""}`, sub: m.tarjeta, monto: m.monto })),
+                 ...Object.values(msiProx).map(x => ({ fecha: x.fecha, txt: `${x.n} mensualidad${x.n > 1 ? "es" : ""}`, sub: x.tarjeta, monto: x.monto }))]
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  $("r-proximos").innerHTML = items.map(x => `<li><span>${x.txt}<br><span class="muted">${f(x.fecha)} · ${esc(x.sub)}</span></span><span class="num">${mx(x.monto)}</span></li>`).join("")
+    || `<li class="vacio">Nada programado en los próximos 10 días.</li>`;
+
+  // últimos capturados
+  const ult = D.gastos.slice().sort((a, b) => (b.fecha_txt || "").localeCompare(a.fecha_txt || "")).slice(0, 6);
+  $("r-ultimos").innerHTML = ult.map(g => `<tr><td>${f(g.fecha)}</td><td>${esc(g.descripcion)}<br><span class="muted">${esc(g.categoria)} · ${esc(g.tarjeta)}${g.meses > 1 ? ` · ${g.meses} meses` : ""}</span></td>
+    <td class="num">${mx(g.monto)}</td><td><button class="icono" data-editar="${g.id}" title="Editar">✏️</button></td></tr>`).join("")
+    || `<tr><td class="vacio">Aún no capturas gastos desde el iPhone.</td></tr>`;
+
+  // top descripciones
+  const porDesc = {};
+  for (const m of variables) porDesc[m.descripcion] = (porDesc[m.descripcion] || { v: 0, n: 0, c: m.categoria }), porDesc[m.descripcion].v += m.monto, porDesc[m.descripcion].n++;
+  $("r-top").innerHTML = Object.entries(porDesc).sort((a, b) => b[1].v - a[1].v).slice(0, 6)
+    .map(([d, x]) => `<li><span>${esc(d)}<br><span class="muted">${esc(x.c)} · ${x.n} vez${x.n > 1 ? "es" : ""}</span></span><span class="num">${mx(x.v)}</span></li>`).join("")
+    || `<li class="vacio">Sin gastos capturados en el periodo.</li>`;
+}
+
+// ------------------------------------------------------------ MOVIMIENTOS
+function etiquetas(m) {
+  let s = "";
+  if (m.parcialidad) s += `<span class="tag">${m.parcialidad}</span>`;
+  if (m.tipo === "fijo") s += `<span class="tag">fijo</span>`;
+  if (m.programado) s += `<span class="tag prog">programado</span>`;
+  if (m.por_confirmar) s += `<span class="tag conf">por confirmar</span>`;
+  return s;
+}
+function accion(m) {
+  if (m.origen?.startsWith("g:")) return `<button class="icono" data-editar="${m.origen}" title="Editar">✏️</button><button class="icono" data-borrar="${m.origen}" title="Borrar">🗑</button>`;
+  if (m.origen?.startsWith("f:")) return `<a class="icono" href="#fijos" title="Editar en Gastos fijos">↗</a>`;
+  if (m.origen?.startsWith("m:")) return `<a class="icono" href="#msi" title="Ver en Meses sin intereses">↗</a>`;
+  return "";
+}
+let vistaMovs = "mes";
+function pMovimientos() {
+  // vista: mes (periodo 15–14 del selector de arriba), año calendario o todo
+  const anios = [...new Set(D.movimientos.map(m => m.fecha.slice(0, 4)))].sort();
+  const selA = $("f-anio"), prevA = selA.value;
+  selA.innerHTML = anios.map(a => `<option>${a}</option>`).join("");
+  selA.value = anios.includes(prevA) ? prevA : (anios.includes(D.hoy.slice(0, 4)) ? D.hoy.slice(0, 4) : anios.at(-1));
+  selA.hidden = vistaMovs !== "anio";
+  $("periodo").style.visibility = vistaMovs === "mes" ? "visible" : "hidden";
+  document.querySelectorAll("#f-vista button").forEach(b => b.classList.toggle("activo", b.dataset.v === vistaMovs));
+  let base, etiqueta;
+  if (vistaMovs === "anio") {
+    base = D.movimientos.filter(m => m.fecha.startsWith(selA.value));
+    etiqueta = `1 ene – 31 dic ${selA.value}`;
+    const futuro = base.some(m => m.programado);
+    $("f-rango").textContent = futuro ? "Incluye lo ya programado (fijos y mensualidades futuras)." : "";
+  } else if (vistaMovs === "todo") {
+    base = D.movimientos; etiqueta = "todo el historial";
+    $("f-rango").textContent = `Desde ${fa(cfg.inicio)}; incluye lo ya programado.`;
+  } else {
+    base = movsPeriodo(); etiqueta = P.etiqueta;
+    $("f-rango").textContent = P.estado === "futuro" ? "Proyección: solo fijos y mensualidades." : "";
+  }
+  const conAnio = vistaMovs !== "mes";
+  const ft = $("f-tarjeta").value, fc = $("f-categoria").value, fy = $("f-tipo").value, tx = $("f-texto").value.toLowerCase().trim();
+  const sinCat = base.filter(m => (!ft || m.tarjeta === ft) && (!fy || m.tipo === fy)
+    && (!tx || (m.descripcion + " " + m.categoria).toLowerCase().includes(tx)));
+  graficaCategorias(sinCat, fc, etiqueta);
+  const lista = sinCat.filter(m => !fc || m.categoria === fc).slice().reverse();
+  $("t-movs").innerHTML = lista.map(m => `<tr class="${m.programado ? "prog" : ""}">
+    <td style="white-space:nowrap">${conAnio ? fa(m.fecha) : f(m.fecha)}</td><td>${esc(m.tarjeta)}</td><td>${esc(m.categoria)}</td>
+    <td>${esc(m.descripcion)}${etiquetas(m)}</td><td class="num">${mx(m.monto)}</td><td style="white-space:nowrap">${accion(m)}</td></tr>`).join("")
+    + (lista.length ? `<tr class="total"><td colspan="4">Total · ${lista.length} movimientos</td><td class="num">${mx(sumar(lista))}</td><td></td></tr>`
+                    : `<tr><td colspan="6" class="vacio">Sin movimientos con estos filtros.</td></tr>`);
+}
+function graficaCategorias(movs, elegida, etiqueta) {
+  const total = sumar(movs), porCat = {};
+  for (const m of movs) { const c = (porCat[m.categoria] ||= { total: 0, gasto: 0, fijo: 0, msi: 0 }); c.total += m.monto; c[m.tipo] += m.monto; }
+  const filas = Object.entries(porCat).sort((a, b) => b[1].total - a[1].total);
+  const max = filas.length ? filas[0][1].total : 1;
+  $("g-cat-titulo").textContent = `Por categoría · ${etiqueta}`;
+  $("g-cat-total").textContent = filas.length ? `${mx(total)} en ${movs.length} movimientos` : "";
+  $("g-cat").innerHTML = filas.length ? filas.map(([c, v]) => {
+    const segs = ["gasto", "fijo", "msi"].filter(k => v[k] > 0).map(k =>
+      `<div style="width:${(v[k] / max * 100).toFixed(2)}%; background:${TIPOS[k].c}" data-tip="<b>${esc(c)}</b><br>${TIPOS[k].n}: ${mx(v[k])}"></div>`).join("");
+    const cls = elegida ? (c === elegida ? " elegida" : " atenuada") : "";
+    return `<div class="fila-cat${cls}" data-filtrar-cat="${esc(c)}" title="Ver solo ${esc(c)}">
+      <div>${esc(c)}</div><div class="pila">${segs}</div>
+      <div class="num">${mx(v.total)}</div><div class="num muted">${(v.total / total * 100).toFixed(0)}%</div></div>`;
+  }).join("") : `<div class="vacio">Sin movimientos con estos filtros.</div>`;
+  $("g-cat-leyenda").innerHTML = filas.length ? ["gasto", "fijo", "msi"].map(k => `<span><i style="background:${TIPOS[k].c}"></i>${TIPOS[k].n} ${mx0(sumar(movs.filter(m => m.tipo === k)))}</span>`).join("")
+    + `<span>Toca una categoría para filtrar la tabla${elegida ? "; tócala otra vez para quitar el filtro" : ""}.</span>` : "";
+}
+$("g-cat").addEventListener("click", e => {
+  const fila = e.target.closest("[data-filtrar-cat]");
+  if (!fila) return;
+  $("f-categoria").value = $("f-categoria").value === fila.dataset.filtrarCat ? "" : fila.dataset.filtrarCat;
+  pMovimientos();
+});
+$("f-vista").addEventListener("click", e => {
+  const b = e.target.closest("button[data-v]");
+  if (!b) return;
+  vistaMovs = b.dataset.v; almacen.setItem("vistaMovs", vistaMovs); pMovimientos();
+});
+vistaMovs = almacen.getItem("vistaMovs") || "mes";
+$("f-anio").addEventListener("input", pMovimientos);
+for (const id of ["f-tarjeta", "f-categoria", "f-tipo", "f-texto"]) $(id).addEventListener("input", pMovimientos);
+$("f-limpiar").onclick = () => { for (const id of ["f-tarjeta", "f-categoria", "f-tipo", "f-texto"]) $(id).value = ""; pMovimientos(); };
+
+// ------------------------------------------------------------ TARJETAS
+let tarjetaSel = null;
+function pTarjetas() {
+  const activas = cfg.tarjetas.filter(t => t.activa !== false);
+  $("g-tarjetas").innerHTML = activas.map(t => {
+    const i = infoTarjeta(t);
+    if (i.debito) return `<div class="card tarjeta-card" data-t="${esc(t.nombre)}" style="cursor:pointer">
+      <h2>${esc(t.nombre)} <span class="tag">débito</span></h2>
+      <div class="muted">En el periodo actual</div><div class="cifra">${mx(i.periodo)}</div>
+      <div class="linea"><span class="muted">Movimientos</span><span>${i.movs.filter(m => m.periodo === P.id).length}</span></div></div>`;
+    const vencido = i.limite < D.hoy;
+    const parcial = i.ultCorte <= cfg.inicio || corteAnterior(i.ultCorte, t.corte) < cfg.inicio;
+    return `<div class="card tarjeta-card" data-t="${esc(t.nombre)}" style="cursor:pointer">
+      <h2>${esc(t.nombre)} <span class="muted" style="font-weight:400">· corta el ${t.corte}</span></h2>
+      <div class="muted">Por pagar (cortó ${f(i.ultCorte)})</div>
+      <div class="cifra">${mx(i.aPagar)}</div>
+      <div class="linea"><span class="muted">Pagar antes del</span><span>${fa(i.limite)} ${vencido ? '<span class="tag prog">ya pasó</span>' : dias(D.hoy, i.limite) <= 5 ? '<span class="tag mal">pronto</span>' : ""}</span></div>
+      ${parcial ? '<div class="muted">Ciclo incompleto: los registros empiezan el ' + f(cfg.inicio) + "</div>" : ""}
+      <h3>Ciclo en curso · corta ${f(i.proxCorte)}</h3>
+      <div class="linea"><span class="muted">Acumulado</span><span class="num">${mx(i.acumulado)}</span></div>
+      <div class="linea"><span class="muted">Programado (fijos y meses)</span><span class="num">${mx(i.programado)}</span></div>
+      <div class="linea"><span class="muted">De eso, mensualidades</span><span class="num">${mx(i.msiMes)}</span></div>
+      <div class="linea"><b>Total estimado</b><b class="num">${mx(i.acumulado + i.programado)}</b></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("#g-tarjetas [data-t]").forEach(el => el.onclick = () => { tarjetaSel = el.dataset.t; detalleTarjeta(true); });
+  detalleTarjeta(false);
+}
+function detalleTarjeta(nuevo) {
+  const t = cfg.tarjetas.find(x => x.nombre === tarjetaSel);
+  if (!t) { $("detalle-tarjeta").hidden = true; return; }
+  $("detalle-tarjeta").hidden = false;
+  $("dt-titulo").textContent = t.nombre;
+  const sel = $("dt-ciclo"), credito = t.tipo === "credito" && t.corte;
+  const movs = D.movimientos.filter(m => m.tarjeta === t.nombre);
+  const claves = credito ? [...new Set(movs.map(m => m.corte))].sort() : D.periodos.map(p => p.id);
+  if (nuevo || ![...sel.options].some(o => o.value === sel.value) || sel.dataset.t !== t.nombre) {
+    sel.innerHTML = ""; sel.dataset.t = t.nombre;
+    for (const c of claves) sel.add(new Option(credito ? `Corte ${fa(c)}` : D.periodos.find(p => p.id === c).etiqueta, c));
+    sel.value = credito ? (claves.find(c => c >= D.hoy) || claves.at(-1) || "") : P.id;
+  }
+  const lista = movs.filter(m => credito ? m.corte === sel.value : m.periodo === sel.value);
+  $("dt-movs").innerHTML = lista.map(m => `<tr class="${m.programado ? "prog" : ""}"><td>${f(m.fecha)}</td><td>${esc(m.categoria)}</td>
+    <td>${esc(m.descripcion)}${etiquetas(m)}</td><td class="num">${mx(m.monto)}</td></tr>`).join("")
+    + (lista.length ? `<tr class="total"><td colspan="3">Total</td><td class="num">${mx(sumar(lista))}</td></tr>` : `<tr><td colspan="4" class="vacio">Sin movimientos.</td></tr>`);
+  if (nuevo) $("detalle-tarjeta").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("dt-ciclo").addEventListener("change", () => detalleTarjeta(false));
+
+// ------------------------------------------------------------ gráfica de columnas (periodos)
+function columnas(cont, filas, series, presupuesto) {
+  // filas: [{etq, valores:{k:v}, futuro}]; series: [{k, n, c}]
+  const max = Math.max(presupuesto || 0, ...filas.map(r => series.reduce((a, s) => a + (r.valores[s.k] || 0), 0))) * 1.1 || 1;
+  let h = `<div class="chart">`;
+  if (presupuesto) h += `<div class="linea-pres" style="bottom:${presupuesto / max * 100}%"><span>Presupuesto ${mx0(presupuesto)}</span></div>`;
+  for (const r of filas) {
+    const tot = series.reduce((a, s) => a + (r.valores[s.k] || 0), 0);
+    const tip = `<b>${esc(r.etq)}</b>${r.futuro ? " (proyección)" : ""}<br>` + series.map(s => `${s.n}: ${mx(r.valores[s.k] || 0)}`).join("<br>") + (series.length > 1 ? `<br><b>Total: ${mx(tot)}</b>` : "");
+    h += `<div class="col" data-tip="${esc(tip)}">` + series.map(s => {
+      const v = r.valores[s.k] || 0;
+      return v > 0 ? `<div class="${r.futuro ? "prog" : ""}" style="height:calc(${v / max * 100}% - 2px); background:${s.c}"></div>` : "";
+    }).join("") + `<span class="valor-col" style="bottom:calc(${tot / max * 100}% + 3px)">${mx0(tot)}</span></div>`;
+  }
+  h += `</div><div class="etq-col">${filas.map(r => `<div>${esc(r.etq)}</div>`).join("")}</div>`;
+  if (series.length > 1) h += `<div class="leyenda" style="margin-top:10px">${series.map(s => `<span><i style="background:${s.c}"></i>${s.n}</span>`).join("")}<span>Rayado = proyección</span></div>`;
+  cont.innerHTML = `<div class="scroll"><div style="min-width:${filas.length * 72}px; padding-bottom:4px">${h}</div></div>`;
+}
+const etqCorta = p => { const a = aFecha(p.inicio), b = aFecha(p.fin); return `${MES[a.getMonth()]}–${MES[b.getMonth()]} ${String(b.getFullYear()).slice(2)}`; };
+
+// ------------------------------------------------------------ MSI
+function pMSI() {
+  const actual = D.periodos.find(p => p.estado === "actual");
+  const msiPer = D.movimientos.filter(m => m.tipo === "msi" && m.periodo === actual.id);
+  $("m-mes").textContent = mx(sumar(msiPer));
+  $("m-mes-s").textContent = `${Math.round(sumar(msiPer) / cfg.presupuesto_periodo * 100)}% de tu presupuesto · ${actual.etiqueta}`;
+  $("m-saldo").textContent = mx(sumaDe(D.msi, "saldo_pendiente"));
+  $("m-saldo-s").textContent = `${D.msi.length} compras vigentes`;
+  const prox = D.msi.slice().sort((a, b) => a.ultimo_pago.localeCompare(b.ultimo_pago))[0];
+  $("m-prox").textContent = prox ? prox.descripcion : "—";
+  $("m-prox-s").textContent = prox ? `${prox.tarjeta} · último pago ${fa(prox.ultimo_pago)} · libera ${mx(prox.mensualidad)}/mes` : "";
+
+  // gráfica por periodo (actual + futuros conocidos, ampliado a 12 periodos con los pagos de cada compra)
+  const filas = [];
+  const ini = aFecha(actual.inicio);
+  for (let k = 0; k < 12; k++) {
+    const a = new Date(ini.getFullYear(), ini.getMonth() + k, ini.getDate(), 12);
+    const b = new Date(ini.getFullYear(), ini.getMonth() + k + 1, ini.getDate() - 1, 12);
+    const ai = iso(a), bi = iso(b);
+    let v = 0;
+    for (const c of D.msi) {
+      const pagos = pagosDe(c);
+      v += pagos.filter(p => p >= ai && p <= bi).length * c.mensualidad;
+    }
+    filas.push({ etq: `${MES[a.getMonth()]}–${MES[b.getMonth()]} ${String(b.getFullYear()).slice(2)}`, valores: { msi: v }, futuro: k > 0 });
+  }
+  columnas($("m-chart"), filas, [{ k: "msi", n: "Mensualidades", c: "var(--s3)" }]);
+
+  // tabla
+  const ft = $("m-f-tarjeta").value, cats = cfg.categorias.map(c => c.nombre);
+  const lista = D.msi.filter(c => !ft || c.tarjeta === ft);
+  $("m-tabla").innerHTML = lista.map(c => {
+    const editable = c.origen.startsWith("m:"), fila = c.origen.slice(2), cambio = msiCambios[fila] || {};
+    const nombre = cambio.nombre ?? c.descripcion, cat = cambio.categoria ?? c.categoria;
+    const pct = c.pagados / c.meses * 100;
+    return `<tr><td>${esc(c.tarjeta)}</td>
+      <td>${editable ? `<input value="${esc(nombre)}" data-msi="${fila}" data-campo="nombre">` : esc(c.descripcion)}
+        <div class="muted">${editable ? esc((D.msi_iniciales[+fila] || {}).descripcion_banco || "") + " · " : ""}compra ${fa(c.fecha_compra)} · ${mx(c.monto_original)}</div></td>
+      <td>${editable ? `<select data-msi="${fila}" data-campo="categoria">${cats.map(x => `<option${x === cat ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>` : esc(c.categoria)}</td>
+      <td class="num">${mx(c.mensualidad)}</td>
+      <td style="white-space:nowrap"><span class="barrita avance"><div style="width:${pct}%; background:var(--s3)"></div></span>${c.pagados}/${c.meses}</td>
+      <td class="num">${mx(c.saldo_pendiente)}</td><td style="white-space:nowrap">${fa(c.ultimo_pago)}</td>
+      <td>${editable ? "" : `<button class="icono" data-editar="${c.origen}" title="Editar">✏️</button>`}</td></tr>`;
+  }).join("") + `<tr class="total"><td colspan="3">Total</td><td class="num">${mx(sumaDe(lista, "mensualidad"))}</td><td></td><td class="num">${mx(sumaDe(lista, "saldo_pendiente"))}</td><td colspan="2"></td></tr>`;
+  document.querySelectorAll("#m-tabla [data-msi]").forEach(el => el.oninput = () => {
+    (msiCambios[el.dataset.msi] ||= {})[el.dataset.campo] = el.value; $("m-guardar").hidden = false; });
+}
+function pagosDe(c) {
+  // reconstruye todas las fechas de pago hacia atrás desde el último pago
+  const t = cfg.tarjetas.find(x => x.nombre === c.tarjeta); const out = [];
+  const u = aFecha(c.ultimo_pago);
+  for (let k = 0; k < c.meses; k++) {
+    const d = new Date(u.getFullYear(), u.getMonth() - k, 1, 12);
+    d.setDate(Math.min(t?.corte || u.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    out.push(iso(d));
+  }
+  return out;
+}
+$("m-f-tarjeta").addEventListener("input", pMSI);
+$("m-guardar").onclick = async () => {
+  const cambios = Object.entries(msiCambios).map(([fila, c]) => ({ fila: +fila, ...c }));
+  try { await api("/api/msi", { cambios }); msiCambios = {}; $("m-guardar").hidden = true; toast("Meses guardados"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+};
+
+// ------------------------------------------------------------ FIJOS
+let fijosEdit = [];
+function pFijos() {
+  if (!editandoFijos) fijosEdit = JSON.parse(JSON.stringify(cfg.gastos_fijos || []));
+  const tarjetas = cfg.tarjetas.map(t => t.nombre), cats = cfg.categorias.map(c => c.nombre);
+  const opts = (xs, v) => xs.map(x => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("");
+  $("fx-tabla").innerHTML = fijosEdit.map((fx, i) => `<tr>
+    <td><input data-i="${i}" data-k="nombre" value="${esc(fx.nombre)}"></td>
+    <td><input data-i="${i}" data-k="monto" type="number" step="0.01" value="${fx.monto}"></td>
+    <td><select data-i="${i}" data-k="tarjeta">${opts(tarjetas, fx.tarjeta)}</select></td>
+    <td><select data-i="${i}" data-k="categoria">${opts(cats, fx.categoria)}</select></td>
+    <td><input data-i="${i}" data-k="dia" type="number" min="1" max="31" value="${fx.dia}" style="width:60px"></td>
+    <td style="text-align:center"><input data-i="${i}" data-k="activo" type="checkbox" ${fx.activo !== false ? "checked" : ""}></td>
+    <td style="text-align:center"><input data-i="${i}" data-k="por_confirmar" type="checkbox" ${fx.por_confirmar ? "checked" : ""}></td>
+    <td><input data-i="${i}" data-k="desde" type="date" value="${fx.desde || ""}"></td>
+    <td><input data-i="${i}" data-k="hasta" type="date" value="${fx.hasta || ""}"></td>
+    <td><button class="icono" data-quitar="${i}" title="Quitar">🗑</button></td></tr>`).join("")
+    || `<tr><td colspan="10" class="vacio">Sin gastos fijos.</td></tr>`;
+  const activos = fijosEdit.filter(x => x.activo !== false);
+  $("fx-total").textContent = `Total mensual de fijos activos: ${mx(activos.reduce((a, x) => a + (+x.monto || 0), 0))} (${activos.length})` + (editandoFijos ? " · cambios sin guardar" : "");
+  document.querySelectorAll("#fx-tabla [data-k]").forEach(el => el.oninput = () => {
+    const fx = fijosEdit[el.dataset.i]; fx[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value;
+    editandoFijos = true; $("fx-total").textContent = "Cambios sin guardar"; });
+  document.querySelectorAll("#fx-tabla [data-quitar]").forEach(el => el.onclick = () => {
+    if (!confirm(`¿Quitar "${fijosEdit[el.dataset.quitar].nombre}"? (se borra al Guardar)`)) return;
+    fijosEdit.splice(+el.dataset.quitar, 1); editandoFijos = true; pFijos(); });
+}
+$("fx-agregar").onclick = () => {
+  fijosEdit.push({ nombre: "", monto: 0, tarjeta: "Débito", categoria: cfg.categorias[0].nombre, dia: 15, activo: true, por_confirmar: false });
+  editandoFijos = true; pFijos();
+  const ins = document.querySelectorAll('#fx-tabla [data-k="nombre"]'); ins[ins.length - 1].focus();
+};
+$("fx-guardar").onclick = async () => {
+  try { await api("/api/fijos", { fijos: fijosEdit }); editandoFijos = false; toast("Gastos fijos guardados"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+};
+
+// ------------------------------------------------------------ HISTORIAL
+function pHistorial() {
+  const filas = D.periodos.map(p => {
+    const ms = D.movimientos.filter(m => m.periodo === p.id), v = {};
+    for (const k of ["gasto", "fijo", "msi"]) v[k] = sumar(ms.filter(m => m.tipo === k));
+    return { etq: etqCorta(p), valores: v, futuro: p.estado === "futuro" };
+  });
+  columnas($("h-chart"), filas, ["gasto", "fijo", "msi"].map(k => ({ k, n: TIPOS[k].n, c: TIPOS[k].c })), cfg.presupuesto_periodo);
+
+  const cats = cfg.categorias.map(c => c.nombre);
+  const tot = (p, c) => sumar(D.movimientos.filter(m => m.periodo === p.id && (!c || m.categoria === c)));
+  const usadas = cats.filter(c => D.periodos.some(p => tot(p, c) > 0));
+  $("h-tabla").innerHTML = `<thead><tr><th>Categoría</th>${D.periodos.map(p => `<th class="num">${etqCorta(p)}${p.estado === "futuro" ? "*" : ""}</th>`).join("")}</tr></thead><tbody>`
+    + usadas.map(c => `<tr><td>${esc(c)}</td>${D.periodos.map(p => { const v = tot(p, c); return `<td class="num${p.estado === "futuro" ? " muted" : ""}">${v ? mx0(v) : "—"}</td>`; }).join("")}</tr>`).join("")
+    + `<tr class="total"><td>Total</td>${D.periodos.map(p => `<td class="num">${mx0(tot(p))}</td>`).join("")}</tr>`
+    + `<tr><td class="muted">vs. presupuesto</td>${D.periodos.map(p => { const d = cfg.presupuesto_periodo - tot(p); return `<td class="num ${d < 0 ? "mal" : "bien"}">${d < 0 ? "−" : "+"}${mx0(Math.abs(d))}</td>`; }).join("")}</tr></tbody>`;
+}
+
+// ------------------------------------------------------------ estados de cuenta que ya deberían estar
+function pFaltantes(mostrar) {
+  const fl = AG?.estados_faltantes || [], el = $("faltantes");
+  el.hidden = !mostrar || !fl.length;
+  if (el.hidden) return;
+  el.innerHTML = `<b>📄 Estados de cuenta que ya deberían estar</b>
+    <ul class="lista-simple">${fl.map(x => `<li><span><b>${esc(x.tarjeta)}</b> cortó el ${f(x.corte)}
+      <span class="muted">· hace ${x.dias_desde_corte} día${x.dias_desde_corte === 1 ? "" : "s"} · pagar antes del ${f(x.limite_pago)}</span></span>
+      <button class="btn mini" data-omitir="${esc(x.tarjeta)}|${x.corte}" title="Ya no avisar de este corte">Omitir</button></li>`).join("")}</ul>
+    <div class="muted">Guarda el PDF en la carpeta <b>Estados de Cuenta</b> (o en iCloud Drive › Gastos › Estados de cuenta) y dale
+    <a href="#conciliacion">▶ Conciliar estados nuevos</a>. El aviso se quita solo al conciliarlo.</div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-omitir]");
+  if (!b) return;
+  const [tarjeta, corte] = b.dataset.omitir.split("|");
+  if (!confirm(`¿Dejar de avisar del estado de ${tarjeta} con corte ${fa(corte)}?`)) return;
+  try { await api("/api/agente/omitir-estado", { tarjeta, corte }); await cargar(true); toast("Listo, ya no avisaré de ese corte"); }
+  catch (err) { toast("Error: " + err.message); }
+});
+
+// ------------------------------------------------------------ CONCILIACIÓN
+const ESTADOS_C = {
+  coincide: ["Coincide", "tag"], diferencia: ["Monto distinto", "tag conf"], falta_en_plataforma: ["No lo capturaste", "tag mal"],
+  falta_en_estado: ["No aparece en el banco", "tag conf"], antes_de_registros: ["Antes de tus registros", "tag prog"],
+};
+const itemsPorRevisar = c => c.items.filter(i => !["coincide", "antes_de_registros"].includes(i.estado) && !i.accion);
+function pConciliacion() {
+  const pend = AG.pdfs_pendientes;
+  $("c-pendientes").hidden = !pend.length;
+  $("c-pendientes").innerHTML = `<b>${pend.length} estado${pend.length > 1 ? "s" : ""} de cuenta sin conciliar:</b> ${pend.map(esc).join(", ")}.<br>
+    Dale clic a <b>▶ Conciliar estados nuevos</b> para que el agente los revise.`;
+  const cs = AG.conciliaciones;
+  $("c-vacio").hidden = !!cs.length; $("c-contenido").hidden = !cs.length;
+  if (!cs.length) return;
+  const sel = $("c-sel"), previo = sel.value;
+  sel.innerHTML = cs.map(c => `<option value="${esc(c.archivo_estado)}">${esc(c.tarjeta)} · corte ${fa(c.corte)}${itemsPorRevisar(c).length ? ` · ${itemsPorRevisar(c).length} por revisar` : " · ✓"}</option>`).join("");
+  sel.value = cs.some(c => c.archivo_estado === previo) ? previo : cs[0].archivo_estado;
+  const c = cs.find(x => x.archivo_estado === sel.value), r = c.resumen;
+  $("c-banco").textContent = mx(r.cargos_estado);
+  $("c-banco-s").textContent = c.archivo_pdf ? `de ${c.archivo_pdf}` : "";
+  $("c-plat").textContent = mx(r.cargos_plataforma);
+  $("c-plat-s").textContent = `${r.coinciden} coinciden` + (c.ciclo_parcial ? " · ciclo incompleto en la plataforma" : "");
+  $("c-dif").textContent = mx(r.diferencia);
+  $("c-dif").className = "v " + (Math.abs(r.diferencia) < 1 ? "bien" : "ojo");
+  $("c-dif-s").textContent = `${r.faltan_en_plataforma} sin capturar · ${r.diferencias} con monto distinto · ${r.faltan_en_estado} no están en el banco`;
+  $("c-pago").textContent = c.pago_no_intereses != null ? mx(c.pago_no_intereses) : "—";
+  $("c-pago-s").textContent = (c.fecha_limite_pago ? `antes del ${fa(c.fecha_limite_pago)}` : "") + (c.pago_minimo != null ? ` · mínimo ${mx(c.pago_minimo)}` : "");
+  const notas = [c.notas_agente, c.ciclo_parcial ? `Tus registros empiezan el ${fa(cfg.inicio)}; lo anterior en el estado sale como "Antes de tus registros" y no es un error.` : ""].filter(Boolean);
+  $("c-notas").hidden = !notas.length; $("c-notas").innerHTML = notas.map(n => `<div>📝 ${esc(n)}</div>`).join("");
+
+  const todos = $("c-todos").checked;
+  const lista = todos ? c.items : c.items.filter(i => !["coincide", "antes_de_registros"].includes(i.estado));
+  $("c-titulo-tabla").textContent = todos ? "Todos los movimientos" : "Por revisar";
+  $("c-items").innerHTML = lista.map(i => {
+    const [txt, cls] = ESTADOS_C[i.estado] || [i.estado, "tag"];
+    const p = i.plataforma;
+    const plat = p ? `${esc(p.descripcion)} · ${mx(p.monto)}<br><span class="muted">${f(p.fecha)} · ${esc(p.categoria)}${p.parcialidad ? " · " + p.parcialidad : ""}</span>` : "—";
+    let acc = "";
+    if (i.accion) acc = `<span class="tag ${i.accion === "ignorado" ? "prog" : ""}">${i.accion}</span>` + (i.accion === "ignorado" ? ` <button class="btn mini" data-c-deshacer="${esc(i.uid)}">Deshacer</button>` : "");
+    else if (i.estado === "falta_en_plataforma") acc = `<button class="btn mini pri" data-c-agregar="${esc(i.uid)}">Agregar</button> <button class="btn mini" data-c-ignorar="${esc(i.uid)}">Ignorar</button>`;
+    else if (i.estado === "diferencia" || i.estado === "falta_en_estado")
+      acc = (p?.origen?.startsWith("g:") ? `<button class="btn mini" data-editar="${p.origen}">Editar</button> ` : "") + `<button class="btn mini" data-c-ignorar="${esc(i.uid)}">Ignorar</button>`;
+    const extra = i.estado === "diferencia" ? `<br><span class="muted">diferencia ${mx(i.diferencia)}</span>` : "";
+    return `<tr class="${i.accion === "ignorado" ? "prog" : ""}"><td style="white-space:nowrap">${i.fecha ? f(i.fecha) : "—"}</td>
+      <td>${esc(i.descripcion)}${i.parcialidad ? `<span class="tag">${esc(i.parcialidad)}</span>` : ""}${i.tipo !== "cargo" && i.tipo !== "msi" && i.estado !== "falta_en_estado" ? `<span class="tag conf">${esc(i.tipo)}</span>` : ""}</td>
+      <td class="num">${mx(i.monto)}</td><td><span class="${cls}">${txt}</span>${extra}</td><td>${plat}</td><td style="white-space:nowrap">${acc}</td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="vacio">✓ Todo cuadra con tu estado de cuenta.</td></tr>`;
+  $("c-pagos-card").hidden = !c.pagos.length;
+  $("c-pagos").innerHTML = c.pagos.map(p => `<li><span>${esc(p.descripcion)}<br><span class="muted">${p.fecha ? fa(p.fecha) : ""}</span></span><span class="num">${mx(p.monto)}</span></li>`).join("");
+}
+$("c-sel").addEventListener("input", pConciliacion);
+$("c-todos").addEventListener("input", pConciliacion);
+async function accionConc(uid, accion) {
+  try { await api("/api/conciliacion/accion", { archivo: $("c-sel").value, uid, accion }); await cargar(true); }
+  catch (e) { toast("Error: " + e.message); }
+}
+document.addEventListener("click", e => {
+  const ig = e.target.closest("[data-c-ignorar]"), de = e.target.closest("[data-c-deshacer]"), ag = e.target.closest("[data-c-agregar]");
+  if (ig) accionConc(ig.dataset.cIgnorar, "ignorado");
+  if (de) accionConc(de.dataset.cDeshacer, null);
+  if (ag) {
+    const c = AG.conciliaciones.find(x => x.archivo_estado === $("c-sel").value), i = c.items.find(x => x.uid === ag.dataset.cAgregar);
+    abrirGasto(null);
+    concAgregar = { archivo: c.archivo_estado, uid: i.uid };
+    $("dlg-titulo").textContent = "Agregar cargo del estado de cuenta";
+    $("g-fecha").value = (i.fecha || D.hoy) + "T12:00";
+    $("g-monto").value = i.monto;
+    $("g-tarjeta").value = c.tarjeta;
+    $("g-desc").value = i.descripcion;
+    if (["comision", "interes", "iva"].includes(i.tipo)) $("g-categoria").value = cfg.categorias.find(x => x.id === "deudas")?.nombre || $("g-categoria").value;
+    actualizarDialogo();
+    $("g-categoria").focus();
+  }
+});
+
+// ------------------------------------------------------------ RECOMENDACIONES
+function pRecomendaciones() {
+  const R = AG.recomendaciones;
+  if (!R) {
+    $("rc-agente").innerHTML = `<h2>Recomendaciones del agente</h2>
+      <p class="muted">Todavía no hay recomendaciones. Dale clic a <b>▶ Actualizar recomendaciones</b>: el agente analiza tus periodos, meses sin intereses,
+      gastos fijos y conciliaciones, y deja aquí sus consejos. Usa tu plan actual de Claude; no tiene costo extra.</p>`;
+  } else if (R.error) {
+    $("rc-agente").innerHTML = `<h2>Recomendaciones del agente</h2><p class="mal">${esc(R.error)}</p>`;
+  } else {
+    const orden = { alta: 0, media: 1, baja: 2 };
+    const recs = (R.recomendaciones || []).slice().sort((a, b) => (orden[a.prioridad] ?? 3) - (orden[b.prioridad] ?? 3));
+    $("rc-agente").innerHTML = `<div class="filtros"><h2 style="margin:0; flex:1">Recomendaciones del agente</h2><span class="muted">${esc(R.generado || "")}</span></div>
+      ${R.titular ? `<p style="font-size:17px; font-weight:600; margin:4px 0 6px">${esc(R.titular)}</p>` : ""}
+      ${R.resumen ? `<p class="muted" style="font-size:14px">${esc(R.resumen)}</p>` : ""}
+      ${recs.map(r => `<div class="rec ${esc(r.prioridad || "")}"><b>${esc(r.titulo)}</b>${esc(r.detalle)}
+        <div class="muted" style="margin-top:4px">${esc(r.categoria || "")}${r.prioridad ? ` · prioridad ${esc(r.prioridad)}` : ""}${r.ahorro_estimado ? ` · ahorro estimado ${mx0(r.ahorro_estimado)} por periodo` : ""}</div></div>`).join("")}
+      ${(R.metas || []).length ? `<h3>Metas para el siguiente periodo</h3><ul>${R.metas.map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+      <p class="muted">Para actualizarlas, usa el botón de arriba. Son sugerencias de presupuesto, no asesoría de inversión.</p>`;
+  }
+  $("rc-alertas").innerHTML = alertas().map(a => `<li><span>${a.icono} ${a.txt}</span></li>`).join("") || `<li class="vacio">Sin alertas por ahora. ✓</li>`;
+}
+function alertas() {
+  const out = [], pres = cfg.presupuesto_periodo;
+  const actual = D.periodos.find(p => p.estado === "actual");
+  const movs = D.movimientos.filter(m => m.periodo === actual.id), total = sumar(movs);
+  const comprometido = sumar(movs.filter(m => m.tipo !== "gasto"));
+  const diasRest = dias(D.hoy, actual.fin) + 1;
+  if (total > pres) out.push({ icono: "🔴", txt: `Este periodo vas <b>${mx0(total - pres)}</b> arriba del presupuesto (${mx0(total)} de ${mx0(pres)}).` });
+  else out.push({ icono: "🟢", txt: `Te quedan <b>${mx0(pres - total)}</b> para ${diasRest} días: unos <b>${mx0((pres - total) / diasRest)}</b> al día.` });
+  if (comprometido / pres > .7) out.push({ icono: "🟠", txt: `Fijos y mensualidades ya ocupan el <b>${Math.round(comprometido / pres * 100)}%</b> del presupuesto antes de cualquier gasto del día a día.` });
+  const futuros = D.periodos.filter(p => p.estado === "futuro");
+  const apretado = futuros.find(p => sumar(D.movimientos.filter(m => m.periodo === p.id)) > pres * .9);
+  if (apretado) out.push({ icono: "🟠", txt: `El periodo <b>${esc(apretado.etiqueta)}</b> ya trae ${mx0(sumar(D.movimientos.filter(m => m.periodo === apretado.id)))} comprometidos solo en fijos y meses.` });
+  // MSI que terminan pronto
+  const en90 = sumarDias(D.hoy, 90);
+  const terminan = D.msi.filter(c => c.ultimo_pago <= en90);
+  if (terminan.length) out.push({ icono: "🟢", txt: `En los próximos 3 meses terminan <b>${terminan.length}</b> compras a meses y se liberan <b>${mx0(sumaDe(terminan, "mensualidad"))}</b> al mes.` });
+  if (D.msi.length >= 15) out.push({ icono: "🟠", txt: `Tienes <b>${D.msi.length}</b> compras a meses activas (${mx0(sumaDe(D.msi, "saldo_pendiente"))} pendientes). Evita abrir nuevas hasta que bajen.` });
+  // categorías que crecieron vs. periodo anterior
+  const idx = D.periodos.indexOf(actual), prev = D.periodos[idx - 1];
+  if (prev) {
+    const porCat = id => { const o = {}; for (const m of D.movimientos.filter(m => m.periodo === id && m.tipo === "gasto")) o[m.categoria] = (o[m.categoria] || 0) + m.monto; return o; };
+    const a = porCat(actual.id), b = porCat(prev.id);
+    for (const [c, v] of Object.entries(a)) if (b[c] && v > b[c] * 1.3 && v - b[c] > 300)
+      out.push({ icono: "🟠", txt: `<b>${esc(c)}</b> va en ${mx0(v)}, ${Math.round((v / b[c] - 1) * 100)}% más que el periodo pasado (${mx0(b[c])}).` });
+  }
+  // pagos de tarjeta próximos
+  for (const t of cfg.tarjetas.filter(t => t.activa !== false && t.tipo === "credito")) {
+    const i = infoTarjeta(t);
+    if (i.aPagar > 0 && i.limite >= D.hoy && dias(D.hoy, i.limite) <= 5)
+      out.push({ icono: "🔴", txt: `Paga <b>${esc(t.nombre)}</b> antes del ${f(i.limite)} (${mx0(i.aPagar)} registrados; revisa el monto exacto en tu app del banco).` });
+  }
+  const estimados = (cfg.gastos_fijos || []).filter(x => x.activo !== false && x.por_confirmar);
+  if (estimados.length) out.push({ icono: "🔵", txt: `Confirma el monto de ${estimados.length} gasto${estimados.length > 1 ? "s" : ""} fijo${estimados.length > 1 ? "s" : ""} estimado${estimados.length > 1 ? "s" : ""}: ${estimados.map(x => esc(x.nombre)).join(", ")}.` });
+  for (const x of AG.estados_faltantes || [])
+    out.push({ icono: "📄", txt: `<b>${esc(x.tarjeta)}</b> cortó el ${f(x.corte)} y aún no concilias su estado de cuenta (pagar antes del ${f(x.limite_pago)}).` });
+  const sinRevisar = AG.conciliaciones.reduce((a, c) => a + itemsPorRevisar(c).length, 0);
+  if (sinRevisar) out.push({ icono: "🔵", txt: `Hay <b>${sinRevisar}</b> diferencias con tus estados de cuenta por revisar en <a href="#conciliacion">Conciliación</a>.` });
+  if (AG.pdfs_pendientes.length) out.push({ icono: "🔵", txt: `Tienes ${AG.pdfs_pendientes.length} estado(s) de cuenta sin conciliar. Concílialos en <a href="#conciliacion">Conciliación</a>.` });
+  if (!D.gastos.some(g => g.fecha >= sumarDias(D.hoy, -3))) out.push({ icono: "🔵", txt: `No has capturado gastos en los últimos 3 días. ¿Se te pasó alguno?` });
+  return out;
+}
+
+// ------------------------------------------------------------ agente en segundo plano
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const reloj = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function md(texto) {
+  // markdown mínimo: **negritas**, `código`, listas con - o *, párrafos
+  const lineas = esc(texto).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").split(/\r?\n/);
+  let html = "", lista = false;
+  for (const l of lineas) {
+    const m = l.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
+    if (m) { if (!lista) { html += "<ul>"; lista = true; } html += `<li>${m[1]}</li>`; continue; }
+    if (lista) { html += "</ul>"; lista = false; }
+    if (l.trim()) html += `<p>${l.replace(/^#+\s*/, "")}</p>`;
+  }
+  return html + (lista ? "</ul>" : "");
+}
+async function esperarTrabajo(id, alAvanzar) {
+  for (;;) {
+    await espera(2500);
+    let t;
+    try { t = await api("/api/agente/trabajo/" + id); }
+    catch (e) { return { estado: "error", error: e.message }; }
+    if (t.estado !== "corriendo") return t;
+    alAvanzar?.(t);
+  }
+}
+let tareaCorriendo = null;
+function pintarPanel(tarea, html, resultado, error) {
+  document.querySelectorAll(`.agente-panel[data-tarea="${tarea}"]`).forEach(p => {
+    if (html !== undefined) p.querySelector(".agente-estado").innerHTML = html;
+    const r = p.querySelector(".agente-resultado");
+    if (resultado !== undefined) { r.hidden = !resultado; r.className = "agente-resultado" + (error ? " error" : ""); r.innerHTML = resultado ? md(resultado) : ""; }
+  });
+  document.querySelectorAll("[data-ejecutar]").forEach(b => b.disabled = !!tareaCorriendo);
+}
+async function seguirTarea(tarea, id) {
+  tareaCorriendo = tarea;
+  pintarPanel(tarea, `<span class="girando"></span>El agente está trabajando… 0:00 (puedes seguir usando el sitio)`, "");
+  const t = await esperarTrabajo(id, t => pintarPanel(tarea, `<span class="girando"></span>El agente está trabajando… ${reloj(t.segundos)} (puedes seguir usando el sitio)`));
+  tareaCorriendo = null;
+  if (t.estado === "listo") {
+    almacen.setItem("agente_" + tarea, JSON.stringify({ fecha: new Date().toLocaleString("es-MX"), texto: t.resultado }));
+    pintarPanel(tarea, `✓ Terminó en ${reloj(t.segundos || 0)}.`, t.resultado);
+    toast("El agente terminó");
+    await cargar(true);
+  } else pintarPanel(tarea, "No se pudo completar.", t.error || "Error desconocido", true);
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-ejecutar]");
+  if (!b || tareaCorriendo) return;
+  try { const r = await api("/api/agente/ejecutar", { tarea: b.dataset.ejecutar }); seguirTarea(b.dataset.ejecutar, r.trabajo); }
+  catch (err) { toast("Error: " + err.message); }
+});
+function restaurarPaneles() {
+  for (const tarea of ["conciliar", "recomendaciones"]) {
+    if (tarea === tareaCorriendo) continue;
+    const u = JSON.parse(almacen.getItem("agente_" + tarea) || "null");
+    if (u) pintarPanel(tarea, `Última vez: ${esc(u.fecha)}`, u.texto);
+  }
+}
+api("/api/agente/activo").then(r => { if (r.activo) seguirTarea(r.activo.tipo, r.activo.id); else restaurarPaneles(); }).catch(() => {});
+
+// ------------------------------------------------------------ CHAT
+let CHAT = JSON.parse(almacen.getItem("chat") || '{"sesion":null,"mensajes":[]}');
+let chatOcupado = false;
+const SUGERENCIAS = ["¿Cómo voy este periodo?", "¿En qué gasté más?", "¿Me alcanza para una compra de $5,000 a 6 meses?",
+                     "¿Qué compras a meses terminan pronto?", "¿Cuánto tengo que pagar de tarjetas este mes?"];
+const guardarChat = () => almacen.setItem("chat", JSON.stringify(CHAT));
+function pChat() {
+  const caja = $("chat-mensajes");
+  caja.innerHTML = CHAT.mensajes.map(m => `<div class="burbuja ${m.rol}${m.error ? " error" : ""}">${m.rol === "yo" ? esc(m.texto) : md(m.texto)}</div>`).join("")
+    + (chatOcupado ? `<div class="burbuja agente"><span class="girando"></span><span id="chat-reloj">Pensando…</span></div>` : "")
+    + (!CHAT.mensajes.length && !chatOcupado ? `<div class="vacio">Hazle una pregunta al agente sobre tus finanzas.</div>` : "");
+  caja.scrollTop = caja.scrollHeight;
+  $("chat-sugerencias").innerHTML = CHAT.mensajes.length ? "" : SUGERENCIAS.map(s => `<button type="button" class="sugerencia">${esc(s)}</button>`).join("");
+  $("chat-enviar").disabled = chatOcupado;
+}
+async function enviarChat(texto) {
+  texto = texto.trim();
+  if (!texto || chatOcupado) return;
+  CHAT.mensajes.push({ rol: "yo", texto }); chatOcupado = true; $("chat-texto").value = ""; guardarChat(); pChat();
+  let t;
+  try {
+    const r = await api("/api/agente/chat", { mensaje: texto, sesion: CHAT.sesion });
+    t = await esperarTrabajo(r.trabajo, t => { const el = $("chat-reloj"); if (el) el.textContent = `Pensando… ${reloj(t.segundos)}`; });
+  } catch (e) { t = { estado: "error", error: e.message }; }
+  chatOcupado = false;
+  if (t.estado === "listo") { CHAT.sesion = t.sesion || CHAT.sesion; CHAT.mensajes.push({ rol: "agente", texto: t.resultado }); }
+  else CHAT.mensajes.push({ rol: "agente", texto: "No pude responder: " + (t.error || "error desconocido"), error: true });
+  guardarChat();
+  if (seccion() === "chat") pChat(); else toast("El agente respondió en 💬 Preguntar");
+}
+$("chat-form").addEventListener("submit", e => { e.preventDefault(); enviarChat($("chat-texto").value); });
+$("chat-texto").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarChat($("chat-texto").value); } });
+$("chat-sugerencias").addEventListener("click", e => { const s = e.target.closest(".sugerencia"); if (s) enviarChat(s.textContent); });
+$("chat-nueva").onclick = () => { if (chatOcupado) return; CHAT = { sesion: null, mensajes: [] }; guardarChat(); pChat(); };
+
+// ------------------------------------------------------------ AJUSTES
+function pAjustes() {
+  $("a-pres").value = cfg.presupuesto_periodo;
+  $("a-tarjetas").innerHTML = cfg.tarjetas.map((t, i) => `<tr><td>${esc(t.nombre)}</td><td>${t.tipo === "credito" ? "Crédito" : "Débito"}</td>
+    <td>${t.tipo === "credito" ? `<input type="number" min="1" max="31" data-ti="${i}" data-k="corte" value="${t.corte || ""}" style="width:70px">` : "—"}</td>
+    <td>${t.tipo === "credito" ? `<input type="number" min="1" max="60" data-ti="${i}" data-k="dias_para_pagar" value="${t.dias_para_pagar || ""}" style="width:70px">` : "—"}</td>
+    <td><input type="checkbox" data-ti="${i}" data-k="activa" ${t.activa !== false ? "checked" : ""}></td></tr>`).join("");
+  $("a-archivos").innerHTML = `Gastos del iPhone: <code>${esc(D.carpeta)}\\gastos.csv</code><br>Configuración: <code>config.json</code> · MSI de estados de cuenta: <code>data\\msi_iniciales.csv</code><br>
+    Los registros empiezan el ${fa(cfg.inicio)}. Periodo del ${cfg.dia_inicio_periodo || 15} al ${(cfg.dia_inicio_periodo || 15) - 1}.`;
+}
+$("a-guardar-pres").onclick = async () => {
+  try { await api("/api/ajustes", { presupuesto_periodo: $("a-pres").value }); toast("Presupuesto guardado"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+};
+$("a-guardar-tar").onclick = async () => {
+  const tarjetas = cfg.tarjetas.map(t => ({ ...t }));
+  document.querySelectorAll("#a-tarjetas [data-ti]").forEach(el => tarjetas[el.dataset.ti][el.dataset.k] = el.type === "checkbox" ? el.checked : el.value);
+  try { await api("/api/ajustes", { tarjetas }); toast("Tarjetas guardadas"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+};
+$("a-excel").onclick = async () => {
+  $("a-excel-r").textContent = "Generando…";
+  try { const r = await api("/api/excel", {}); $("a-excel-r").textContent = "Listo: " + r.ruta; }
+  catch (e) { $("a-excel-r").textContent = "Error: " + e.message; }
+};
+
+// ------------------------------------------------------------ diálogo de gasto
+let gastoActual = null;
+function abrirGasto(id) {
+  concAgregar = null;
+  gastoActual = id ? D.gastos.find(g => g.id === id) : null;
+  if (id && !gastoActual) { toast("Ese gasto ya no está en el archivo. Recargando…"); cargar(); return; }
+  const g = gastoActual;
+  $("dlg-titulo").textContent = g ? "Editar gasto" : "Nuevo gasto";
+  $("g-borrar").hidden = !g;
+  $("g-error").textContent = "";
+  const tarjetas = cfg.tarjetas.filter(t => t.activa !== false || t.nombre === g?.tarjeta).map(t => t.nombre);
+  $("g-tarjeta").innerHTML = tarjetas.map(t => `<option>${esc(t)}</option>`).join("");
+  $("g-categoria").innerHTML = cfg.categorias.map(c => `<option>${esc(c.nombre)}</option>`).join("");
+  const ahora = new Date(); ahora.setMinutes(ahora.getMinutes() - ahora.getTimezoneOffset());
+  let fecha = ahora.toISOString().slice(0, 16);
+  if (g) { const t = g.fecha_txt.replace(" ", "T"); fecha = t.length >= 16 ? t.slice(0, 16) : g.fecha + "T12:00"; }
+  $("g-fecha").value = fecha;
+  $("g-monto").value = g ? g.monto : "";
+  $("g-tarjeta").value = g ? g.tarjeta : tarjetas[0];
+  $("g-categoria").value = g ? g.categoria : cfg.categorias[0].nombre;
+  $("g-desc").value = g ? g.descripcion : "";
+  const meses = g ? g.meses : 1;
+  const estandar = ["1", "3", "6", "9", "12", "15", "18", "24"].includes(String(meses));
+  $("g-meses-sel").value = estandar ? String(meses) : "otro";
+  $("g-meses-otro").value = estandar ? "" : meses;
+  actualizarDialogo();
+  $("dlg").showModal();
+  if (!g) $("g-monto").focus();
+}
+function mesesElegidos() { return $("g-meses-sel").value === "otro" ? +$("g-meses-otro").value || 0 : +$("g-meses-sel").value; }
+function actualizarDialogo() {
+  $("g-meses-otro-c").hidden = $("g-meses-sel").value !== "otro";
+  const descs = D.descripciones[$("g-categoria").value] || [];
+  $("g-desc-lista").innerHTML = descs.map(d => `<option value="${esc(d)}">`).join("");
+  const n = mesesElegidos(), monto = +$("g-monto").value;
+  const t = cfg.tarjetas.find(x => x.nombre === $("g-tarjeta").value);
+  if (n > 1 && t && t.tipo !== "credito") $("g-msi-info").innerHTML = `<span class="ojo">Esta tarjeta no tiene corte: se tomará de contado.</span>`;
+  else $("g-msi-info").textContent = n > 1 && monto ? `${n} mensualidades de ${mx(monto / n)}, desde el corte del ${f(corteDe($("g-fecha").value.slice(0, 10) || D.hoy, t.corte))}.` : "";
+}
+for (const id of ["g-meses-sel", "g-meses-otro", "g-categoria", "g-tarjeta", "g-monto", "g-fecha"]) $(id).addEventListener("input", actualizarDialogo);
+$("g-cancelar").onclick = () => $("dlg").close();
+$("frm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const cuerpo = { fecha: $("g-fecha").value, tarjeta: $("g-tarjeta").value, categoria: $("g-categoria").value,
+                   descripcion: $("g-desc").value, monto: $("g-monto").value, meses: mesesElegidos() };
+  if (gastoActual) Object.assign(cuerpo, { id: gastoActual.id, texto: gastoActual.texto });
+  try {
+    if (concAgregar) await api("/api/conciliacion/agregar", { ...concAgregar, gasto: cuerpo });
+    else await api(gastoActual ? "/api/gasto/editar" : "/api/gasto/agregar", cuerpo);
+    $("dlg").close(); toast(gastoActual ? "Gasto actualizado" : "Gasto agregado"); await cargar();
+  } catch (err) { $("g-error").textContent = err.message; }
+});
+async function borrarGasto(id) {
+  const g = D.gastos.find(x => x.id === id);
+  if (!g) return;
+  if (!confirm(`¿Borrar "${g.descripcion}" de ${mx(g.monto)}${g.meses > 1 ? ` a ${g.meses} meses` : ""}?`)) return;
+  try { await api("/api/gasto/borrar", { id: g.id, texto: g.texto }); $("dlg").close(); toast("Gasto borrado"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+}
+$("g-borrar").onclick = () => borrarGasto(gastoActual.id);
+$("b-nuevo").onclick = () => abrirGasto(null);
+document.addEventListener("click", e => {
+  const ed = e.target.closest("[data-editar]"), br = e.target.closest("[data-borrar]");
+  if (ed) abrirGasto(ed.dataset.editar);
+  if (br) borrarGasto(br.dataset.borrar);
+});
+
+// refresco automático cada minuto (gastos nuevos del iPhone), salvo que estés editando
+setInterval(() => {
+  if ($("dlg").open || editandoFijos || Object.keys(msiCambios).length || document.hidden) return;
+  cargar(true);
+}, 60000);
+
+cargar();
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+  "presupuesto_periodo": 20000,
+  "inicio": "2026-01-15",
+  "dia_inicio_periodo": 15,
+  "carpeta_icloud": "",
+
+  "tarjetas": [
+    {"nombre": "Visa Oro",        "tipo": "credito", "corte": 12, "dias_para_pagar": 20, "activa": true},
+    {"nombre": "Mastercard",      "tipo": "credito", "corte": 20, "dias_para_pagar": 20, "activa": true},
+    {"nombre": "Débito",          "tipo": "debito",  "activa": true},
+    {"nombre": "Vales Despensa",  "tipo": "debito",  "activa": true}
+  ],
+
+  "categorias": [
+    {"nombre": "🏡 Casa",              "id": "casa"},
+    {"nombre": "🛒 Súper",             "id": "super"},
+    {"nombre": "🍽️ Restaurantes",      "id": "restaurantes"},
+    {"nombre": "🍫 Gustos Comida",     "id": "gustos"},
+    {"nombre": "🚌 Transporte",        "id": "transporte"},
+    {"nombre": "🚗 Auto",              "id": "auto"},
+    {"nombre": "✈️ Viaje",             "id": "viaje"},
+    {"nombre": "🩺 Salud",             "id": "salud"},
+    {"nombre": "💆 Cuidado Personal",  "id": "cuidado"},
+    {"nombre": "👕 Ropa",              "id": "ropa"},
+    {"nombre": "🛍️ Compras Internet",  "id": "internet"},
+    {"nombre": "🎬 Entretenimiento",   "id": "entretenimiento"},
+    {"nombre": "💸 Suscripciones",     "id": "suscripciones"},
+    {"nombre": "👨‍👩‍👦 Familia",          "id": "familia"},
+    {"nombre": "🤝 Amigos",            "id": "amigos"},
+    {"nombre": "📄 Trámites",          "id": "tramites"},
+    {"nombre": "🏦 Deudas",            "id": "deudas"},
+    {"nombre": "📆 Gasto Anual",       "id": "anual"}
+  ],
+
+  "gastos_fijos": [
+    {"nombre": "Renta",     "monto": 7000, "tarjeta": "Débito",   "categoria": "🏡 Casa",          "dia": 15, "activo": true, "por_confirmar": false},
+    {"nombre": "Gimnasio",  "monto": 500,  "tarjeta": "Visa Oro", "categoria": "🩺 Salud",         "dia": 17, "activo": true, "por_confirmar": false},
+    {"nombre": "Streaming", "monto": 250,  "tarjeta": "Visa Oro", "categoria": "💸 Suscripciones", "dia": 24, "activo": true, "por_confirmar": false},
+    {"nombre": "Celular",   "monto": 400,  "tarjeta": "Mastercard", "categoria": "💸 Suscripciones", "dia": 11, "activo": true, "por_confirmar": true}
+  ]
+}

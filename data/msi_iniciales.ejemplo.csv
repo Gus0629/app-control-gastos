@@ -1,0 +1,3 @@
+tarjeta,fecha_compra,descripcion_banco,nombre_sugerido,categoria,monto_original,mensualidad,pago_actual,total_pagos,saldo_pendiente,tasa,corte_del_pago_actual
+Visa Oro,2025-11-03,TIENDA ELECTRONICA MSI,Audífonos,🛍️ Compras Internet,3600.00,300.00,3,12,2700.00,0,2026-01-12
+Mastercard,2025-12-18,AEROLINEA MSI,Vuelo vacaciones,✈️ Viaje,5400.00,900.00,1,6,4500.00,0,2026-01-20

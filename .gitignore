@@ -1,0 +1,24 @@
+# Documentos bancarios y personales: nunca subirlos
+Estados de Cuenta/
+Ejemplo Viejo/
+*.pdf
+*.xlsx
+
+# Datos personales (en el repo van config.ejemplo.json y data/msi_iniciales.ejemplo.csv)
+config.json
+data/msi_iniciales.csv
+PLAN.md
+
+# Generado
+reporte/
+data/agente/
+datos_locales/
+__pycache__/
+*.pyc
+*.tmp
+
+# Configuración local de Claude Code
+.claude/settings.local.json
+
+# Copias de las skills que generan otras herramientas
+.agents/

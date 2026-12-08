@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de Gastos</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #667085; --line: #e4e7ec;
+    --accent: #3b6fd8; --accent-soft: #e6eefc; --ok: #1f9d55; --warn: #d97706; --bad: #d64545;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1a1e24; --text: #e8eaed; --muted: #9aa3ae; --line: #2a3038;
+            --accent: #6d9bff; --accent-soft: #22304a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 16px; margin: 0 0 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  select, input { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  .grid { display: grid; gap: 16px; }
+  .grid > * { min-width: 0; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 16px; }
+  .two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .kpi .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .barra { height: 10px; background: var(--accent-soft); border-radius: 6px; overflow: hidden; margin-top: 10px; }
+  .barra > div { height: 100%; background: var(--accent); border-radius: 6px; }
+  .fila-cat { display: grid; grid-template-columns: minmax(100px, 170px) minmax(30px, 1fr) auto 38px; gap: 10px; align-items: center; padding: 5px 0; font-size: 14px; }
+  .fila-cat .barra { margin: 0; height: 8px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); margin-left: 4px; }
+  .tag.prog { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
+  .tag.conf { background: #fff4e0; color: var(--warn); }
+  @media (prefers-color-scheme: dark) { .tag.conf { background: #3a2c10; } }
+  .prog-msi { width: 90px; display: inline-block; vertical-align: middle; margin: 0 6px 0 0; }
+  .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .avisos { border-color: var(--warn); margin-bottom: 16px; }
+  .avisos li { margin: 2px 0; }
+  .scroll { overflow-x: auto; }
+  section { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Control de Gastos</h1>
+      <div class="muted" id="generado"></div>
+    </div>
+    <label>Periodo&nbsp; <select id="periodo"></select></label>
+  </header>
+
+  <div class="card avisos" id="avisos" hidden><h2>Avisos</h2><ul id="lista-avisos"></ul></div>
+
+  <div class="grid kpis">
+    <div class="card kpi"><div class="muted">Gastado en el periodo</div><div class="v" id="k-gastado"></div><div class="barra"><div id="k-barra"></div></div></div>
+    <div class="card kpi"><div class="muted">Presupuesto</div><div class="v" id="k-presupuesto"></div><div class="muted" id="k-pct"></div></div>
+    <div class="card kpi"><div class="muted">Restante</div><div class="v" id="k-restante"></div><div class="muted" id="k-dias"></div></div>
+    <div class="card kpi"><div class="muted">Meses sin intereses este periodo</div><div class="v" id="k-msi"></div><div class="muted" id="k-fijos"></div></div>
+  </div>
+
+  <div class="grid two">
+    <section class="card"><h2>Por categoría</h2><div id="categorias"></div></section>
+    <section class="card">
+      <h2>Por tarjeta</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Tarjeta</th><th class="num">En el periodo</th><th>Corte</th><th>Pagar antes de</th><th class="num">Estado de cuenta</th></tr></thead>
+        <tbody id="tarjetas"></tbody>
+      </table></div>
+      <p class="muted">"Estado de cuenta": lo que suma el ciclo de esa tarjeta cuyo corte cae en este periodo (gastos + mensualidades + fijos). No incluye saldos anteriores ni intereses.</p>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Movimientos</h2>
+    <div class="filtros">
+      <select id="f-tarjeta"><option value="">Todas las tarjetas</option></select>
+      <select id="f-categoria"><option value="">Todas las categorías</option></select>
+      <select id="f-tipo"><option value="">Todos los tipos</option><option value="gasto">Gastos</option><option value="msi">Meses</option><option value="fijo">Fijos</option></select>
+      <input id="f-texto" placeholder="Buscar…">
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Fecha</th><th>Tarjeta</th><th>Categoría</th><th>Descripción</th><th class="num">Monto</th></tr></thead>
+      <tbody id="movimientos"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>Meses sin intereses vigentes</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Tarjeta</th><th>Descripción</th><th class="num">Mensualidad</th><th>Avance</th><th class="num">Falta</th><th>Termina</th></tr></thead>
+      <tbody id="msi"></tbody>
+    </table></div>
+  </section>
+</main>
+
+<script>
+const D = /*__DATOS__*/null;
+const $ = id => document.getElementById(id);
+const mx = n => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+const MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const f = iso => { const [y, m, d] = iso.split("-").map(Number); return `${d} ${MES[m - 1]}`; };
+const fa = iso => { const [y, m, d] = iso.split("-").map(Number); return `${d} ${MES[m - 1]} ${y}`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sumar = xs => xs.reduce((a, m) => a + m.monto, 0);
+
+$("generado").textContent = `Actualizado ${D.generado}`;
+if (D.avisos.length) {
+  $("avisos").hidden = false;
+  $("lista-avisos").innerHTML = D.avisos.map(a => `<li>${esc(a)}</li>`).join("");
+}
+
+const sel = $("periodo");
+for (const p of D.periodos) {
+  const o = new Option(p.etiqueta + (p.estado === "actual" ? " (actual)" : p.estado === "futuro" ? " (proyección)" : ""), p.id);
+  sel.add(o);
+}
+sel.value = (D.periodos.find(p => p.estado === "actual") || D.periodos[0]).id;
+
+for (const t of D.tarjetas) $("f-tarjeta").add(new Option(t.nombre, t.nombre));
+for (const c of D.categorias) $("f-categoria").add(new Option(c, c));
+
+function etiquetas(m) {
+  let s = "";
+  if (m.parcialidad) s += `<span class="tag">${m.parcialidad}</span>`;
+  if (m.tipo === "fijo") s += `<span class="tag">fijo</span>`;
+  if (m.programado) s += `<span class="tag prog">programado</span>`;
+  if (m.por_confirmar) s += `<span class="tag conf">por confirmar</span>`;
+  return s;
+}
+
+function pintar() {
+  const p = D.periodos.find(x => x.id === sel.value);
+  const movs = D.movimientos.filter(m => m.periodo === p.id);
+  const total = sumar(movs);
+  const pct = total / D.presupuesto;
+
+  $("k-gastado").textContent = mx(total);
+  $("k-barra").style.width = Math.min(100, pct * 100) + "%";
+  $("k-barra").style.background = pct > 1 ? "var(--bad)" : pct > .85 ? "var(--warn)" : "var(--accent)";
+  $("k-presupuesto").textContent = mx(D.presupuesto);
+  $("k-pct").textContent = `${(pct * 100).toFixed(0)}% usado`;
+  $("k-restante").textContent = mx(D.presupuesto - total);
+  $("k-restante").style.color = total > D.presupuesto ? "var(--bad)" : "";
+  if (p.estado === "actual") {
+    const dias = Math.round((new Date(p.fin) - new Date(D.hoy)) / 864e5) + 1;
+    $("k-dias").textContent = `${dias} días para el 15`;
+  } else $("k-dias").textContent = p.estado === "futuro" ? "proyección (solo fijos y meses)" : "periodo cerrado";
+  const msi = movs.filter(m => m.tipo === "msi"), fijos = movs.filter(m => m.tipo === "fijo");
+  $("k-msi").textContent = mx(sumar(msi));
+  $("k-fijos").textContent = `Fijos: ${mx(sumar(fijos))} · Gastos: ${mx(sumar(movs.filter(m => m.tipo === "gasto")))}`;
+
+  // categorías
+  const porCat = {};
+  for (const m of movs) porCat[m.categoria] = (porCat[m.categoria] || 0) + m.monto;
+  const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
+  const max = cats.length ? cats[0][1] : 1;
+  $("categorias").innerHTML = cats.length ? cats.map(([c, v]) => `
+    <div class="fila-cat"><div>${esc(c)}</div><div class="barra"><div style="width:${(v / max * 100).toFixed(1)}%"></div></div>
+    <div class="num">${mx(v)}</div><div class="num muted">${(v / total * 100).toFixed(0)}%</div></div>`).join("")
+    : `<p class="muted">Sin movimientos en este periodo.</p>`;
+
+  // tarjetas
+  $("tarjetas").innerHTML = D.tarjetas.map(t => {
+    const enPeriodo = sumar(movs.filter(m => m.tarjeta === t.nombre));
+    let corte = "—", limite = "—", ciclo = "";
+    if (t.tipo === "credito" && t.corte) {
+      const c = D.movimientos.find(m => m.tarjeta === t.nombre && m.corte >= p.inicio && m.corte <= p.fin)?.corte
+        || corteEnPeriodo(p, t.corte);
+      if (c) {
+        corte = f(c);
+        const lim = new Date(c + "T12:00:00"); lim.setDate(lim.getDate() + (t.dias_para_pagar || 20));
+        limite = `${lim.getDate()} ${MES[lim.getMonth()]}`;
+        ciclo = mx(sumar(D.movimientos.filter(m => m.tarjeta === t.nombre && m.corte === c)));
+      }
+    }
+    if (!enPeriodo && !ciclo.replace(/[^1-9]/g, "")) return "";
+    return `<tr><td>${esc(t.nombre)}</td><td class="num">${mx(enPeriodo)}</td><td>${corte}</td><td>${limite}</td><td class="num">${ciclo || "—"}</td></tr>`;
+  }).join("") || `<tr><td colspan="5" class="muted">Sin movimientos.</td></tr>`;
+
+  pintarMovimientos(movs);
+}
+
+function corteEnPeriodo(p, dia) {
+  for (let d = new Date(p.inicio + "T12:00:00"); d <= new Date(p.fin + "T12:00:00"); d.setDate(d.getDate() + 1)) {
+    const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    if (d.getDate() === Math.min(dia, ultimo)) return d.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+function pintarMovimientos(movs) {
+  const ft = $("f-tarjeta").value, fc = $("f-categoria").value, fy = $("f-tipo").value, tx = $("f-texto").value.toLowerCase();
+  const lista = movs.filter(m => (!ft || m.tarjeta === ft) && (!fc || m.categoria === fc) && (!fy || m.tipo === fy)
+    && (!tx || m.descripcion.toLowerCase().includes(tx))).slice().reverse();
+  $("movimientos").innerHTML = lista.map(m => `<tr${m.programado ? ' class="muted"' : ""}>
+    <td>${f(m.fecha)}</td><td>${esc(m.tarjeta)}</td><td>${esc(m.categoria)}</td>
+    <td>${esc(m.descripcion)}${etiquetas(m)}</td><td class="num">${mx(m.monto)}</td></tr>`).join("")
+    + (lista.length ? `<tr><td colspan="4"><b>Total</b></td><td class="num"><b>${mx(sumar(lista))}</b></td></tr>` : `<tr><td colspan="5" class="muted">Sin movimientos.</td></tr>`);
+}
+
+$("msi").innerHTML = D.msi.map(c => `<tr><td>${esc(c.tarjeta)}</td><td>${esc(c.descripcion)}</td>
+  <td class="num">${mx(c.mensualidad)}</td>
+  <td><span class="barra prog-msi"><div style="width:${(c.pagados / c.meses * 100).toFixed(0)}%"></div></span>${c.pagados}/${c.meses}</td>
+  <td class="num">${mx(c.saldo_pendiente)}</td><td>${fa(c.ultimo_pago)}</td></tr>`).join("")
+  + `<tr><td colspan="2"><b>Total</b></td><td class="num"><b>${mx(D.msi.reduce((a, c) => a + c.mensualidad, 0))}</b></td><td></td>
+     <td class="num"><b>${mx(D.msi.reduce((a, c) => a + c.saldo_pendiente, 0))}</b></td><td></td></tr>`;
+
+sel.addEventListener("change", pintar);
+for (const id of ["f-tarjeta", "f-categoria", "f-tipo", "f-texto"])
+  $(id).addEventListener("input", () => pintar());
+pintar();
+</script>
+</body>
+</html>
