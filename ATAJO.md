@@ -5,11 +5,18 @@ al archivo `gastos.csv` de esa misma carpeta. La laptop crea esos archivos la pr
 `actualizar.bat`.
 
 ## Instalar listo
-Si hay enlace de iCloud, ábrelo en el iPhone y toca **Añadir atajo**:
-- **Gasto:** _(enlace pendiente)_
-- **Alertas gastos** y **Resumen gastos** (para las automatizaciones de [ALERTAS.md](ALERTAS.md)): _(enlaces pendientes)_
+Abre el enlace en el iPhone y toca **Añadir atajo**:
+- **Gasto** (captura de gastos): https://www.icloud.com/shortcuts/bd857808bf5e4c759c6faf147e68a4fa
+- **Resumen gastos** (para la automatización de las 20:45, ver [ALERTAS.md](ALERTAS.md)):
+  https://www.icloud.com/shortcuts/6a8ce641194540cc86b94ecf893f6a5a
+- **Alertas gastos** (automatización de las 9:00): duplica "Resumen gastos" y cambia la ruta a `alertas.txt`
+  y el título a `Control de Gastos`.
 
-Si no, ármalo a mano con los pasos de abajo.
+Después de añadirlos, **abre cada atajo y en cada acción "Obtener archivo" vuelve a elegir tu carpeta
+iCloud Drive › Gastos**: la del enlace apunta a la carpeta de quien lo compartió. Antes, corre una vez
+`abrir_sitio.bat` en la laptop para que existan `catalogo.json` y `gastos.csv`.
+
+Si prefieres armarlo a mano, sigue los pasos de abajo.
 
 En el texto, `[Variable]` significa que insertas una variable: tocas el campo y la eliges de la barra
 de variables. No se escribe a mano.
