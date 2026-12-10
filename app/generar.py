@@ -18,11 +18,15 @@ from dataclasses import dataclass, asdict, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rutas  # noqa: E402
+
+RAIZ = rutas.DATOS                      # datos de la persona (en modo desarrollador, el repositorio)
 CONFIG = RAIZ / "config.json"
 MSI_INICIALES = RAIZ / "data" / "msi_iniciales.csv"
 SALIDA = RAIZ / "reporte"
-PLANTILLA_WEB = Path(__file__).resolve().parent / "plantilla.html"
+PLANTILLA_WEB = rutas.CODIGO / "app" / "plantilla.html"
+EJEMPLO_CONFIG = rutas.CODIGO / "config.ejemplo.json"
 
 ENCABEZADO_GASTOS = "fecha|tarjeta|categoria|descripcion|monto|meses"
 PERIODOS_FUTUROS = 3
@@ -102,13 +106,48 @@ class CompraMSI:
     origen: str = ""
 
 
+def hoy_() -> date:
+    return date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+
+
+def config_inicial() -> dict:
+    """Primera vez: categorías del ejemplo, sin tarjetas ni fijos; el asistente del sitio pide lo demás."""
+    ejemplo = json.loads(EJEMPLO_CONFIG.read_text(encoding="utf-8"))
+    dia = ejemplo.get("dia_inicio_periodo", 15)
+    return {
+        "configurado": False,
+        "presupuesto_periodo": ejemplo.get("presupuesto_periodo", 20000),
+        "inicio": inicio_periodo(hoy_(), dia).isoformat(),
+        "dia_inicio_periodo": dia,
+        "carpeta_icloud": "",
+        "tarjetas": [],
+        "categorias": ejemplo["categorias"],
+        "gastos_fijos": [],
+    }
+
+
+def guardar_config(cfg: dict):
+    """Escribe config.json legible: una tarjeta / categoría / fijo por línea."""
+    partes = ["{"]
+    claves = list(cfg)
+    for n, k in enumerate(claves):
+        v = cfg[k]
+        coma = "," if n < len(claves) - 1 else ""
+        if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+            filas = [f'    {json.dumps(x, ensure_ascii=False)}' for x in v]
+            partes.append(f'  {json.dumps(k)}: [\n' + ",\n".join(filas) + f"\n  ]{coma}")
+        else:
+            partes.append(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}{coma}")
+    partes.append("}")
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text("\n".join(partes) + "\n", encoding="utf-8")
+    os.replace(tmp, CONFIG)
+
+
 def cargar_config() -> dict:
-    if not CONFIG.exists():  # primera vez: parte del ejemplo (config.json es personal y no se versiona)
-        texto = (RAIZ / "config.ejemplo.json").read_text(encoding="utf-8")
-        ejemplo = json.loads(texto)
-        hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
-        inicio = inicio_periodo(hoy, ejemplo.get("dia_inicio_periodo", 15)).isoformat()
-        CONFIG.write_text(texto.replace(f'"inicio": "{ejemplo["inicio"]}"', f'"inicio": "{inicio}"', 1), encoding="utf-8")
+    if not CONFIG.exists():  # primera vez (config.json es personal y no se versiona)
+        guardar_config(config_inicial())
     with open(CONFIG, encoding="utf-8") as f:
         return json.load(f)
 
@@ -119,11 +158,8 @@ def carpeta_icloud(cfg: dict) -> Path:
         return Path(os.environ["GASTOS_CARPETA"])
     if cfg.get("carpeta_icloud"):
         return Path(os.path.expandvars(os.path.expanduser(cfg["carpeta_icloud"])))
-    home = Path.home()
-    for base in (home / "iCloudDrive", home / "iCloud Drive"):
-        if base.exists():
-            return base / "Gastos"
-    return RAIZ / "datos_locales"
+    base = rutas.icloud_drive()
+    return base / "Gastos" if base else RAIZ / "datos_locales"
 
 
 def numero(texto: str) -> float:
@@ -487,7 +523,7 @@ def escribir_web(cfg, movs, msi, periodos, avisos, hoy: date, ruta: Path):
 def calcular(escribir_archivos_iphone: bool = True) -> dict:
     """Todo lo que necesita el sitio: config, gastos crudos (editables) y lo calculado."""
     cfg = cargar_config()
-    hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+    hoy = hoy_()
     carpeta = carpeta_icloud(cfg)
     gastos, errores = leer_gastos(carpeta / "gastos.csv")
     movs, compras, periodos, avisos = construir(cfg, gastos, hoy)
@@ -524,7 +560,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     cfg = cargar_config()
-    hoy = date.fromisoformat(os.environ["GASTOS_HOY"]) if os.environ.get("GASTOS_HOY") else date.today()
+    hoy = hoy_()
     carpeta = carpeta_icloud(cfg)
     gastos, errores = leer_gastos(carpeta / "gastos.csv")
     movs, compras, periodos, avisos = construir(cfg, gastos, hoy)

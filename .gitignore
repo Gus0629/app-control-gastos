@@ -11,6 +11,10 @@ PLAN.md
 
 # Generado
 reporte/
+dist/
+build/
+empaquetado/build/
+.claude/launch.json
 data/agente/
 datos_locales/
 __pycache__/

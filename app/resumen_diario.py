@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -94,8 +93,9 @@ def datos_para_comentario(d: dict, est: dict) -> dict:
 
 
 def comentario_sonnet(datos: dict) -> str:
-    exe = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude.exe")
-    if not Path(exe).exists() and not shutil.which("claude"):
+    import claude_local
+    exe = claude_local.ejecutable()
+    if not exe:
         return ""
     instrucciones = (
         "Eres el asesor de presupuesto personal del usuario. Con estos datos de hoy escribe UN comentario para una "

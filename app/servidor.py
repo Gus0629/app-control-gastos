@@ -5,7 +5,8 @@ Sirve app/web/index.html y una pequeña API para leer y editar:
   - gastos fijos y presupuesto (config.json)
   - nombres y categorías de los MSI iniciales (data/msi_iniciales.csv)
 
-Uso:  python app/servidor.py      → abre http://localhost:8765
+Uso:  python app/servidor.py                 → abre http://localhost:8765
+      python app/servidor.py --auto-apagar   → se apaga solo unos minutos después de cerrar la pestaña
 Solo escucha en esta computadora (127.0.0.1).
 """
 from __future__ import annotations
@@ -15,7 +16,6 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -32,9 +32,12 @@ import conciliar as C  # noqa: E402
 import agente_datos as A  # noqa: E402
 import alertas as AL  # noqa: E402
 import resumen_diario as RD  # noqa: E402
+import claude_local as CL  # noqa: E402
+import rutas  # noqa: E402
+from version import VERSION  # noqa: E402
 
 PUERTO = int(os.environ.get("GASTOS_PUERTO", "8765"))
-WEB = Path(__file__).resolve().parent / "web"
+WEB = rutas.CODIGO / "app" / "web"
 CANDADO = threading.Lock()
 
 
@@ -141,22 +144,7 @@ def borrar_gasto(d: dict):
 
 # ---------------------------------------------------------------- config.json
 
-def guardar_config(cfg: dict):
-    """Escribe config.json legible: una tarjeta / categoría / fijo por línea."""
-    partes = ["{"]
-    claves = list(cfg)
-    for n, k in enumerate(claves):
-        v = cfg[k]
-        coma = "," if n < len(claves) - 1 else ""
-        if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
-            filas = [f'    {json.dumps(x, ensure_ascii=False)}' for x in v]
-            partes.append(f'  {json.dumps(k)}: [\n' + ",\n".join(filas) + f"\n  ]{coma}")
-        else:
-            partes.append(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}{coma}")
-    partes.append("}")
-    tmp = G.CONFIG.with_suffix(".tmp")
-    tmp.write_text("\n".join(partes) + "\n", encoding="utf-8")
-    os.replace(tmp, G.CONFIG)
+guardar_config = G.guardar_config
 
 
 def entero_si_se_puede(x: float):
@@ -191,25 +179,223 @@ def guardar_fijos(lista: list):
     guardar_config(cfg)
 
 
+def presupuesto_valido(valor) -> float:
+    try:
+        p = G.numero(valor)
+    except ValueError:
+        raise ErrorUsuario("Presupuesto no válido")
+    if p <= 0:
+        raise ErrorUsuario("El presupuesto debe ser mayor a 0")
+    return entero_si_se_puede(p)
+
+
+def dia_valido(valor, que: str) -> int:
+    try:
+        dia = int(G.numero(valor))
+    except ValueError:
+        raise ErrorUsuario(f"{que}: día no válido")
+    if not 1 <= dia <= 31:
+        raise ErrorUsuario(f"{que}: el día debe estar entre 1 y 31")
+    return dia
+
+
 def guardar_ajustes(d: dict):
     cfg = G.cargar_config()
     if "presupuesto_periodo" in d:
-        p = G.numero(d["presupuesto_periodo"])
-        if p <= 0:
-            raise ErrorUsuario("El presupuesto debe ser mayor a 0")
-        cfg["presupuesto_periodo"] = entero_si_se_puede(p)
-    if "tarjetas" in d:
-        actuales = {t["nombre"]: t for t in cfg["tarjetas"]}
-        for t in d["tarjetas"]:
-            if t.get("nombre") in actuales:
-                orig = actuales[t["nombre"]]
-                if orig.get("tipo") == "credito":
-                    if t.get("corte"):
-                        orig["corte"] = max(1, min(31, int(G.numero(t["corte"]))))
-                    if t.get("dias_para_pagar"):
-                        orig["dias_para_pagar"] = max(1, min(60, int(G.numero(t["dias_para_pagar"]))))
-                orig["activa"] = bool(t.get("activa", True))
+        cfg["presupuesto_periodo"] = presupuesto_valido(d["presupuesto_periodo"])
+    if "dia_inicio_periodo" in d:
+        dia = dia_valido(d["dia_inicio_periodo"], "Día de pago")
+        if dia > 28:
+            raise ErrorUsuario("El día de pago debe estar entre 1 y 28 (no todos los meses tienen 29, 30 o 31)")
+        cfg["dia_inicio_periodo"] = dia
+    if "inicio" in d:
+        try:
+            cfg["inicio"] = datetime.fromisoformat(str(d["inicio"])[:10]).date().isoformat()
+        except ValueError:
+            raise ErrorUsuario("Fecha de inicio no válida")
+    if "carpeta_icloud" in d:
+        cfg["carpeta_icloud"] = str(d["carpeta_icloud"] or "").strip()
+    if "notas_agente" in d:
+        cfg["notas_agente"] = str(d["notas_agente"] or "").strip()[:2000]
     guardar_config(cfg)
+
+
+# ---------------------------------------------------------------- tarjetas y categorías (con renombrado)
+
+def usos(campo: str, nombre: str) -> int:
+    """Cuántos gastos, fijos y MSI usan esa tarjeta o categoría."""
+    col = {"tarjeta": 1, "categoria": 2}[campo]
+    n = 0
+    for l in leer_lineas(ruta_gastos()):
+        partes = l.split("|")
+        if len(partes) > col and not l.lower().startswith("fecha|") and partes[col].strip() == nombre:
+            n += 1
+    n += sum(1 for fx in G.cargar_config().get("gastos_fijos", []) if fx.get(campo) == nombre)
+    if G.MSI_INICIALES.exists():
+        with open(G.MSI_INICIALES, encoding="utf-8-sig") as f:
+            n += sum(1 for r in csv.DictReader(f) if r.get(campo) == nombre)
+    return n
+
+
+def renombrar_en_datos(campo: str, viejo: str, nuevo: str):
+    """Cambia el nombre en gastos.csv, gastos fijos, MSI y resultados del agente."""
+    col = {"tarjeta": 1, "categoria": 2}[campo]
+    ruta = ruta_gastos()
+    if ruta.exists():
+        lineas, cambio = leer_lineas(ruta), False
+        for i, l in enumerate(lineas):
+            partes = l.split("|")
+            if len(partes) > col and not l.lower().startswith("fecha|") and partes[col].strip() == viejo:
+                partes[col] = nuevo
+                lineas[i], cambio = "|".join(partes), True
+        if cambio:
+            escribir_lineas(ruta, lineas)
+    cfg = G.cargar_config()
+    for fx in cfg.get("gastos_fijos", []):
+        if fx.get(campo) == viejo:
+            fx[campo] = nuevo
+    guardar_config(cfg)
+    if G.MSI_INICIALES.exists():
+        with open(G.MSI_INICIALES, encoding="utf-8-sig") as f:
+            lector = csv.DictReader(f)
+            campos, filas = lector.fieldnames, list(lector)
+        if any(r.get(campo) == viejo for r in filas):
+            for r in filas:
+                if r.get(campo) == viejo:
+                    r[campo] = nuevo
+            escribir_msi(campos, filas)
+    if campo == "tarjeta":  # conciliaciones y avisos omitidos guardan el nombre de la tarjeta
+        for carpeta in (C.ESTADOS, C.CONCILIACIONES):
+            for r in carpeta.glob("*.json") if carpeta.exists() else []:
+                try:
+                    j = json.loads(r.read_text(encoding="utf-8"))
+                except ValueError:
+                    continue
+                if j.get("tarjeta") == viejo:
+                    j["tarjeta"] = nuevo
+                    r.write_text(json.dumps(j, ensure_ascii=False, indent=1), encoding="utf-8")
+        omit = AL.omitidos()
+        if any(k.startswith(viejo + "|") for k in omit):
+            AL.OMITIDOS.write_text(json.dumps(sorted(nuevo + k[len(viejo):] if k.startswith(viejo + "|") else k for k in omit),
+                                              ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def tarjeta_limpia(t: dict) -> dict:
+    nombre = limpiar(t.get("nombre"))
+    if not nombre:
+        raise ErrorUsuario("Una tarjeta no tiene nombre")
+    if len(nombre) > 40:
+        raise ErrorUsuario(f"{nombre}: el nombre es muy largo")
+    tipo = t.get("tipo")
+    if tipo not in ("credito", "debito"):
+        raise ErrorUsuario(f"{nombre}: elige crédito o débito")
+    nueva = {"nombre": nombre, "tipo": tipo}
+    if tipo == "credito":
+        nueva["corte"] = dia_valido(t.get("corte"), f"{nombre}, día de corte")
+        try:
+            dias = int(G.numero(t.get("dias_para_pagar") or 20))
+        except ValueError:
+            raise ErrorUsuario(f"{nombre}: días para pagar no válidos")
+        nueva["dias_para_pagar"] = max(1, min(60, dias))
+    nueva["activa"] = bool(t.get("activa", True))
+    return nueva
+
+
+def guardar_tarjetas(lista: list):
+    """Lista completa de tarjetas. `original` = nombre anterior (para renombrar); sin `original` = nueva."""
+    cfg = G.cargar_config()
+    actuales = {t["nombre"]: t for t in cfg["tarjetas"]}
+    nuevas, renombres = [], []
+    for t in lista:
+        limpia = tarjeta_limpia(t)
+        orig = t.get("original")
+        if orig and orig in actuales:
+            # conserva campos extra que no edita el sitio
+            limpia = {**{k: v for k, v in actuales[orig].items() if k not in ("corte", "dias_para_pagar")}, **limpia}
+            if orig != limpia["nombre"]:
+                renombres.append((orig, limpia["nombre"]))
+        nuevas.append(limpia)
+    nombres = [t["nombre"] for t in nuevas]
+    if len(set(n.lower() for n in nombres)) != len(nombres):
+        raise ErrorUsuario("Hay dos tarjetas con el mismo nombre")
+    if not nuevas:
+        raise ErrorUsuario("Debe haber al menos una tarjeta")
+    quedan = {t.get("original") for t in lista if t.get("original")}
+    for nombre in actuales:
+        if nombre not in quedan and usos("tarjeta", nombre):
+            raise ErrorUsuario(f"{nombre} tiene movimientos: en lugar de borrarla, desmarca \"Activa\".")
+    for viejo, nuevo in renombres:
+        renombrar_en_datos("tarjeta", viejo, nuevo)
+    cfg = G.cargar_config()
+    cfg["tarjetas"] = nuevas
+    guardar_config(cfg)
+
+
+def id_categoria(nombre: str, usados: set[str]) -> str:
+    import unicodedata
+    base = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "_", base).strip("_")[:24] or "cat"
+    cid, n = base, 2
+    while cid in usados:
+        cid, n = f"{base}_{n}", n + 1
+    return cid
+
+
+def guardar_categorias(lista: list):
+    """Lista completa de categorías en orden. `original` = nombre anterior; sin `original` = nueva."""
+    cfg = G.cargar_config()
+    actuales = {c["nombre"]: c for c in cfg["categorias"]}
+    usados = {c["id"] for c in cfg["categorias"]}
+    nuevas, renombres = [], []
+    for c in lista:
+        nombre = limpiar(c.get("nombre"))
+        if not nombre:
+            raise ErrorUsuario("Una categoría no tiene nombre")
+        if len(nombre) > 40:
+            raise ErrorUsuario(f"{nombre}: el nombre es muy largo")
+        orig = c.get("original")
+        if orig and orig in actuales:
+            nueva = {**actuales[orig], "nombre": nombre}
+            if orig != nombre:
+                renombres.append((orig, nombre))
+        else:
+            nueva = {"nombre": nombre, "id": id_categoria(nombre, usados)}
+            usados.add(nueva["id"])
+        nuevas.append(nueva)
+    nombres = [c["nombre"] for c in nuevas]
+    if len(set(n.lower() for n in nombres)) != len(nombres):
+        raise ErrorUsuario("Hay dos categorías con el mismo nombre")
+    if not nuevas:
+        raise ErrorUsuario("Debe haber al menos una categoría")
+    quedan = {c.get("original") for c in lista if c.get("original")}
+    for nombre in actuales:
+        if nombre not in quedan and usos("categoria", nombre):
+            raise ErrorUsuario(f"{nombre} tiene movimientos: no se puede borrar (puedes cambiarle el nombre).")
+    for viejo, nuevo in renombres:
+        renombrar_en_datos("categoria", viejo, nuevo)
+    cfg = G.cargar_config()
+    cfg["categorias"] = nuevas
+    guardar_config(cfg)
+
+
+# ---------------------------------------------------------------- asistente de primera vez
+
+def asistente(d: dict):
+    cfg = G.cargar_config()
+    presupuesto = presupuesto_valido(d.get("presupuesto_periodo"))
+    dia = dia_valido(d.get("dia_inicio_periodo"), "Día de pago")
+    if dia > 28:
+        raise ErrorUsuario("El día de pago debe estar entre 1 y 28 (no todos los meses tienen 29, 30 o 31)")
+    tarjetas = [tarjeta_limpia(t) for t in d.get("tarjetas") or []]
+    if not tarjetas:
+        raise ErrorUsuario("Agrega al menos una tarjeta (puede ser tu tarjeta de débito o \"Efectivo\")")
+    nombres = [t["nombre"].lower() for t in tarjetas]
+    if len(set(nombres)) != len(nombres):
+        raise ErrorUsuario("Hay dos tarjetas con el mismo nombre")
+    cfg.update({"configurado": True, "presupuesto_periodo": presupuesto, "dia_inicio_periodo": dia,
+                "inicio": G.inicio_periodo(G.hoy_(), dia).isoformat(), "tarjetas": tarjetas})
+    guardar_config(cfg)
+    G.calcular()  # crea la carpeta Gastos en iCloud con lo que necesita el Atajo
 
 
 # ---------------------------------------------------------------- msi_iniciales.csv
@@ -232,11 +418,82 @@ def guardar_msi(cambios: list):
             filas[i]["nombre_sugerido"] = limpiar(c["nombre"]) or filas[i]["descripcion_banco"]
         if c.get("categoria"):
             filas[i]["categoria"] = c["categoria"]
+    escribir_msi(campos, filas)
+
+
+CAMPOS_MSI = ["tarjeta", "fecha_compra", "descripcion_banco", "nombre_sugerido", "categoria", "monto_original",
+              "mensualidad", "pago_actual", "total_pagos", "saldo_pendiente", "tasa", "corte_del_pago_actual"]
+
+
+def leer_msi() -> tuple[list[str], list[dict]]:
+    if not G.MSI_INICIALES.exists():
+        return CAMPOS_MSI, []
+    with open(G.MSI_INICIALES, encoding="utf-8-sig") as f:
+        lector = csv.DictReader(f)
+        return lector.fieldnames or CAMPOS_MSI, list(lector)
+
+
+def escribir_msi(campos: list[str], filas: list[dict]):
     salida = io.StringIO()
     w = csv.DictWriter(salida, fieldnames=campos, lineterminator="\n")
     w.writeheader()
     w.writerows(filas)
+    G.MSI_INICIALES.parent.mkdir(parents=True, exist_ok=True)
     G.MSI_INICIALES.write_text(salida.getvalue(), encoding="utf-8")
+
+
+def agregar_msi(d: dict):
+    """Compra a meses que ya venía de antes de usar la app (no se capturó en el iPhone)."""
+    cfg = G.cargar_config()
+    t = next((x for x in cfg["tarjetas"] if x["nombre"] == d.get("tarjeta")), None)
+    if not t:
+        raise ErrorUsuario("Elige una tarjeta")
+    if t.get("tipo") != "credito" or not t.get("corte"):
+        raise ErrorUsuario("Las compras a meses van en una tarjeta de crédito con día de corte")
+    if d.get("categoria") not in {c["nombre"] for c in cfg["categorias"]}:
+        raise ErrorUsuario("Elige una categoría")
+    desc = limpiar(d.get("descripcion"))
+    if not desc:
+        raise ErrorUsuario("Falta la descripción")
+    try:
+        monto = G.numero(d.get("monto"))
+        meses = int(G.numero(d.get("meses")))
+        pagados = int(G.numero(d.get("pagados") or 0))
+        compra = datetime.fromisoformat(str(d.get("fecha_compra"))[:10]).date()
+    except ValueError:
+        raise ErrorUsuario("Revisa el monto, los meses y la fecha")
+    if monto <= 0:
+        raise ErrorUsuario("El monto debe ser mayor a 0")
+    if not 2 <= meses <= 48:
+        raise ErrorUsuario("Los meses deben estar entre 2 y 48")
+    if not 0 <= pagados < meses:
+        raise ErrorUsuario("Las mensualidades pagadas deben ser menos que el total")
+    mens = round(monto / meses, 2)
+    # la última mensualidad pagada cayó en el último corte que ya pasó
+    hoy = G.hoy_()
+    corte = G.corte_del_ciclo(hoy, t["corte"])
+    if corte > hoy:
+        a, m = G.sumar_meses(corte.year, corte.month, -1)
+        corte = G.dia_seguro(a, m, t["corte"])
+    campos, filas = leer_msi()
+    filas.append({k: "" for k in campos} | {
+        "tarjeta": t["nombre"], "fecha_compra": compra.isoformat(), "descripcion_banco": desc, "nombre_sugerido": desc,
+        "categoria": d["categoria"], "monto_original": f"{monto:.2f}", "mensualidad": f"{mens:.2f}",
+        "pago_actual": str(pagados), "total_pagos": str(meses), "saldo_pendiente": f"{monto - mens * pagados:.2f}",
+        "tasa": "0", "corte_del_pago_actual": corte.isoformat()})
+    escribir_msi(campos, filas)
+
+
+def borrar_msi(d: dict):
+    campos, filas = leer_msi()
+    try:
+        i = int(d.get("fila"))
+    except (TypeError, ValueError):
+        raise ErrorUsuario("Fila de MSI no válida")
+    if not 0 <= i < len(filas):
+        raise ErrorUsuario("Fila de MSI no válida")
+    del filas[i]
+    escribir_msi(campos, filas)
 
 
 # ---------------------------------------------------------------- agente (conciliación y recomendaciones)
@@ -281,29 +538,28 @@ TAREAS = {
     "conciliar": f"/conciliar-estado {SIN_USUARIO} Si la tarjeta de un PDF no corresponde a ninguna de config.json, sáltalo y dilo.",
     "recomendaciones": f"/recomendaciones {SIN_USUARIO}",
 }
-HERRAMIENTAS_TAREA = ["Bash(python app/agente_datos.py:*)", "Bash(python app/conciliar.py:*)",
+CMD_DATOS, CMD_CONCILIAR = CL.comandos()
+HERRAMIENTAS_TAREA = [f"Bash({CMD_DATOS}:*)", f"Bash({CMD_CONCILIAR}:*)",
                       "Read", "Glob", "Grep", "Skill", "Edit(data/agente/**)", "Write(data/agente/**)"]
 CHAT_SISTEMA = (
     "Eres el asistente de finanzas personales del usuario dentro de su sitio de Control de Gastos. Respondes en "
     "español de México, breve y concreto, con sus números. Para conocer sus datos corre "
-    "`python app/agente_datos.py resumen` (presupuesto, periodos del 15 al 14, categorías, gastos fijos, meses sin "
+    f"`{CMD_DATOS} resumen` (presupuesto, periodos de pago, categorías, gastos fijos, meses sin "
     "intereses, conciliaciones) y si hace falta lee config.json, data/msi_iniciales.csv o data/agente/*. "
     "No modificas archivos: si te pide cambiar algo, dile en qué pestaña del sitio hacerlo. Hablas de presupuesto, "
     "hábitos, deudas de tarjeta y meses sin intereses; no das asesoría de inversión. No inventes datos. "
     "Usa formato simple: párrafos cortos, listas con guiones y **negritas**; sin tablas ni encabezados."
 )
 MODELO_CHAT = os.environ.get("GASTOS_MODELO_CHAT", "sonnet")
-HERRAMIENTAS_CHAT = ["Bash(python app/agente_datos.py resumen)", "Read", "Glob", "Grep"]
-
-
-def claude_exe() -> str | None:
-    return shutil.which("claude") or next((str(p) for p in [Path.home() / ".local" / "bin" / "claude.exe"] if p.exists()), None)
+HERRAMIENTAS_CHAT = [f"Bash({CMD_DATOS} resumen)", "Read", "Glob", "Grep"]
+claude_exe = CL.ejecutable
 
 
 def lanzar(tipo: str, args: list[str], limite_seg: int) -> str:
     exe = claude_exe()
     if not exe:
-        raise ErrorUsuario("No encontré Claude Code en esta computadora (comando 'claude').")
+        raise ErrorUsuario("Esta función está disponible con Claude: instala Claude Code e inicia sesión.")
+    CL.preparar_agente()
     tid = uuid.uuid4().hex[:12]
     t = {"id": tid, "tipo": tipo, "estado": "corriendo", "inicio": time.time(), "resultado": "", "error": "", "sesion": None}
     TRABAJOS[tid] = t
@@ -391,9 +647,56 @@ def agregar_desde_conciliacion(d: dict):
     C.marcar(nombre, str(d.get("uid")), "agregado")
 
 
+# ---------------------------------------------------------------- información de la app y apagado automático
+
+ULTIMO_LATIDO = time.time()
+SERVIDOR: ThreadingHTTPServer | None = None
+
+
+def info_app() -> dict:
+    icloud = rutas.icloud_drive()
+    return {
+        "version": VERSION,
+        "instalada": rutas.CONGELADO,
+        "sistema": "mac" if rutas.ES_MAC else "windows" if rutas.ES_WINDOWS else "otro",
+        "claude": CL.disponible(),
+        "icloud": str(icloud) if icloud else None,
+        "carpeta_datos": str(rutas.DATOS),
+        "mover_a_aplicaciones": rutas.en_traslado_mac(),
+    }
+
+
+def latido(_d: dict):
+    global ULTIMO_LATIDO
+    ULTIMO_LATIDO = time.time()
+
+
+def apagar(_d: dict):
+    if SERVIDOR:
+        threading.Timer(0.5, SERVIDOR.shutdown).start()
+
+
+def vigilar_apagado(minutos: float):
+    """App instalada: si nadie tiene el sitio abierto (sin latidos) y el agente no trabaja, se apaga."""
+    while True:
+        time.sleep(30)
+        ocupado = any(t["estado"] == "corriendo" for t in TRABAJOS.values())
+        if not ocupado and time.time() - ULTIMO_LATIDO > minutos * 60:
+            if SERVIDOR:
+                SERVIDOR.shutdown()
+            return
+
+
 # ---------------------------------------------------------------- HTTP
 
 RUTAS_POST = {
+    "/api/latido": latido,
+    "/api/apagar": apagar,
+    "/api/asistente": asistente,
+    "/api/tarjetas": lambda d: guardar_tarjetas(d["tarjetas"]),
+    "/api/categorias": lambda d: guardar_categorias(d["categorias"]),
+    "/api/msi/agregar": agregar_msi,
+    "/api/msi/borrar": borrar_msi,
     "/api/agente/ejecutar": ejecutar_tarea,
     "/api/agente/chat": chat,
     "/api/agente/omitir-estado": omitir_estado,
@@ -431,9 +734,11 @@ class Manejador(BaseHTTPRequestHandler):
         elif ruta == "/api/datos":
             try:
                 with CANDADO:
-                    self.json(200, G.calcular())
+                    self.json(200, {**G.calcular(), "app": info_app()})
             except Exception as e:  # noqa: BLE001
                 self.json(500, {"error": f"{type(e).__name__}: {e}"})
+        elif ruta == "/api/hola":
+            self.json(200, {"app": "control-gastos", "version": VERSION})
         elif ruta.startswith("/api/agente/trabajo/"):
             try:
                 self.json(200, estado_trabajo(ruta.rsplit("/", 1)[-1]))
@@ -476,15 +781,22 @@ class Manejador(BaseHTTPRequestHandler):
 
 
 def main():
-    if hasattr(sys.stdout, "reconfigure"):
+    global SERVIDOR
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO), Manejador)
+    SERVIDOR = ThreadingHTTPServer(("127.0.0.1", PUERTO), Manejador)
     url = f"http://localhost:{PUERTO}"
     print(f"Control de Gastos en {url}  (cierra esta ventana para apagarlo)")
+    try:
+        CL.preparar_agente()
+    except Exception as e:  # noqa: BLE001
+        print(f"No se pudo preparar el agente: {e}")
+    if "--auto-apagar" in sys.argv:
+        threading.Thread(target=vigilar_apagado, args=(3,), daemon=True).start()
     if "--sin-navegador" not in sys.argv:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
-        servidor.serve_forever()
+        SERVIDOR.serve_forever()
     except KeyboardInterrupt:
         pass
 

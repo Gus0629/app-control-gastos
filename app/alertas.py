@@ -92,7 +92,9 @@ def texto_alertas(faltan: list[dict], pdfs_pendientes: int) -> str:
 
 def escribir_alertas() -> dict:
     cfg = G.cargar_config()
-    faltan = estados_faltantes(cfg)
+    import claude_local
+    # sin Claude no hay conciliación: avisar de estados de cuenta pendientes solo estorba
+    faltan = estados_faltantes(cfg) if claude_local.disponible() else []
     try:
         import agente_datos as A
         pendientes = len(A.pendientes())

@@ -12,6 +12,9 @@ Las tareas corren con la laptop prendida; si estaba apagada, corren en cuanto se
 Claude Code con tu plan (Sonnet), sin costo extra; si Claude no responde, el resumen llega sin comentario.
 Para quitar una tarea: Programador de tareas → la tarea → Eliminar.
 
+Con la **app instalada** (Windows o Mac, ver [INSTALAR.md](INSTALAR.md)) las tareas se crean solas al instalarla o
+abrirla; en Mac usan launchd. En modo proyecto se crean con `instalar_tareas.ps1`.
+
 ---
 
 ## 1. Automatización de alertas (9:00)

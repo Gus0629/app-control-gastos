@@ -13,8 +13,8 @@ Abre el enlace en el iPhone y toca **Añadir atajo**:
   https://www.icloud.com/shortcuts/b6a1532e672b45bf892958070561bb1e
 
 Después de añadirlos, **abre cada atajo y en cada acción "Obtener archivo" vuelve a elegir tu carpeta
-iCloud Drive › Gastos**: la del enlace apunta a la carpeta de quien lo compartió. Antes, corre una vez
-`abrir_sitio.bat` en la laptop para que existan `catalogo.json` y `gastos.csv`.
+iCloud Drive › Gastos**: la del enlace apunta a la carpeta de quien lo compartió. Antes, abre una vez la app
+(o `abrir_sitio.bat` en modo proyecto) para que existan `catalogo.json` y `gastos.csv`.
 
 Si prefieres armarlo a mano, sigue los pasos de abajo.
 

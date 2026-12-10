@@ -157,6 +157,21 @@
   .sugerencia:hover { border-color: var(--accent); color: var(--accent); }
   .seccion { display: none; }
   .seccion.activa { display: block; }
+  .aviso-claude { border-color: var(--accent); background: var(--accent-soft); }
+  .aviso-claude h2 { margin-bottom: 6px; }
+  .tag.claude { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  /* asistente de primera vez */
+  .asistente { position: fixed; inset: 0; z-index: 40; background: var(--page); overflow-y: auto; padding: 40px 16px; }
+  .asis-caja { max-width: 640px; margin: 0 auto; padding: 28px 30px; }
+  .asis-caja h1 { font-size: 24px; margin: 0 0 8px; }
+  .asis-caja p { line-height: 1.55; }
+  .asis-pasos { display: flex; gap: 6px; margin-bottom: 18px; }
+  .asis-pasos i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+  .asis-pasos i.hecho { background: var(--accent); }
+  .asis-pie { display: flex; gap: 8px; justify-content: space-between; margin-top: 22px; }
+  .estado-ok { color: var(--good); } .estado-mal { color: var(--warn); }
+  .lista-enlaces li { margin: 6px 0; }
+  textarea.campo-largo { width: 100%; font: inherit; color: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); resize: vertical; }
 </style>
 </head>
 <body>
@@ -169,9 +184,9 @@
     <a href="#msi" data-s="msi">📅 Meses sin intereses</a>
     <a href="#fijos" data-s="fijos">🔁 Gastos fijos</a>
     <a href="#historial" data-s="historial">📈 Historial</a>
-    <a href="#conciliacion" data-s="conciliacion">🔍 Conciliación <span class="tag mal" id="badge-conc" hidden></span></a>
-    <a href="#recomendaciones" data-s="recomendaciones">💡 Recomendaciones</a>
-    <a href="#chat" data-s="chat">💬 Preguntar al agente</a>
+    <a href="#conciliacion" data-s="conciliacion">🔍 Conciliación <span class="tag mal" id="badge-conc" hidden></span><span class="tag claude" data-sin-claude hidden>Claude</span></a>
+    <a href="#recomendaciones" data-s="recomendaciones">💡 Recomendaciones <span class="tag claude" data-sin-claude hidden>Claude</span></a>
+    <a href="#chat" data-s="chat">💬 Preguntar al agente <span class="tag claude" data-sin-claude hidden>Claude</span></a>
     <a href="#ajustes" data-s="ajustes">⚙️ Ajustes</a>
     <div class="pie" id="pie-menu"></div>
   </nav>
@@ -188,6 +203,7 @@
 
     <div class="card avisos" id="avisos" hidden><b>Avisos</b><ul id="lista-avisos"></ul></div>
     <div class="card avisos" id="faltantes" hidden></div>
+    <div class="card avisos" id="aviso-app" hidden></div>
 
     <!-- RESUMEN -->
     <section class="seccion" id="s-resumen">
@@ -276,12 +292,13 @@
       <div class="card">
         <div class="filtros"><h2 style="margin:0; flex:1">Compras a meses vigentes</h2>
           <select id="m-f-tarjeta"><option value="">Todas las tarjetas</option></select>
+          <button class="btn mini" id="m-agregar">＋ Compra a meses anterior</button>
           <button class="btn pri mini" id="m-guardar" hidden>Guardar cambios</button></div>
         <div class="scroll"><table>
           <thead><tr><th>Tarjeta</th><th style="min-width:180px">Descripción</th><th style="min-width:150px">Categoría</th><th class="num">Mensualidad</th><th>Avance</th><th class="num">Falta</th><th>Termina</th><th></th></tr></thead>
           <tbody id="m-tabla"></tbody>
         </table></div>
-        <p class="muted">Los nombres y categorías de las compras que venían en tus estados de cuenta se pueden cambiar aquí. Las que capturaste en el iPhone se editan con ✏️.</p>
+        <p class="muted">Las compras a meses que ya traías antes de usar la app se agregan con <b>＋ Compra a meses anterior</b>; su nombre y categoría se cambian aquí y se quitan con 🗑. Las que capturaste en el iPhone o con ＋ Gasto se editan con ✏️.</p>
       </div>
     </section>
 
@@ -315,6 +332,7 @@
 
     <!-- CONCILIACIÓN -->
     <section class="seccion" id="s-conciliacion">
+      <div class="card aviso-claude" hidden></div>
       <div class="card agente-panel" data-tarea="conciliar">
         <div class="filtros" style="margin:0"><button class="btn pri" data-ejecutar="conciliar">▶ Conciliar estados nuevos</button>
           <span class="muted agente-estado" style="flex:1">El agente lee los PDF nuevos y los compara contra tus registros.</span></div>
@@ -353,18 +371,20 @@
 
     <!-- RECOMENDACIONES -->
     <section class="seccion" id="s-recomendaciones">
+      <div class="card aviso-claude" hidden></div>
       <div class="card agente-panel" data-tarea="recomendaciones">
         <div class="filtros" style="margin:0"><button class="btn pri" data-ejecutar="recomendaciones">▶ Actualizar recomendaciones</button>
           <span class="muted agente-estado" style="flex:1">El agente analiza tus datos y deja aquí sus consejos.</span></div>
         <div class="agente-resultado" hidden></div>
       </div>
-      <div class="card" id="rc-agente"></div>
+      <div class="card" id="rc-agente" data-con-claude></div>
       <div class="card"><h2>Alertas automáticas</h2><p class="muted" style="margin-top:-6px">Se calculan al momento con tus datos, sin usar al agente.</p><ul class="lista-simple" id="rc-alertas"></ul></div>
     </section>
 
     <!-- CHAT -->
     <section class="seccion" id="s-chat">
-      <div class="card chat">
+      <div class="card aviso-claude" hidden></div>
+      <div class="card chat" data-con-claude>
         <div class="filtros"><span class="muted" style="flex:1">Pregúntale lo que quieras sobre tus gastos. Responde con tus datos; cada respuesta tarda unos 20–60 segundos.</span>
           <button class="btn mini" id="chat-nueva">Nueva conversación</button></div>
         <div id="chat-mensajes"></div>
@@ -380,29 +400,54 @@
     <section class="seccion" id="s-ajustes">
       <div class="grid dos">
         <div class="card">
-          <h2>Presupuesto</h2>
+          <h2>Presupuesto y periodo</h2>
           <div class="campo"><label>Presupuesto por periodo, incluye los gastos fijos</label>
             <input id="a-pres" type="number" step="100" min="1"></div>
-          <button class="btn pri" id="a-guardar-pres">Guardar presupuesto</button>
+          <div class="fila2">
+            <div class="campo"><label>Día de pago (empieza el periodo)</label><input id="a-dia" type="number" min="1" max="28"></div>
+            <div class="campo"><label>Tus registros empiezan el</label><input id="a-inicio" type="date"></div>
+          </div>
+          <p class="muted" id="a-periodo-txt" style="margin-top:0"></p>
+          <button class="btn pri" id="a-guardar-pres">Guardar</button>
         </div>
         <div class="card">
           <h2>Reporte en Excel</h2>
-          <p class="muted">Genera <b>reporte/Reporte Gastos.xlsx</b> con el resumen, los movimientos y los meses sin intereses.</p>
+          <p class="muted">Genera un Excel con el resumen, los movimientos y los meses sin intereses.</p>
           <button class="btn" id="a-excel">Generar Excel</button>
           <p class="muted" id="a-excel-r"></p>
         </div>
       </div>
       <div class="card">
-        <div class="filtros"><h2 style="margin:0; flex:1">Tarjetas</h2><button class="btn pri mini" id="a-guardar-tar">Guardar tarjetas</button></div>
+        <div class="filtros"><h2 style="margin:0; flex:1">Tarjetas</h2>
+          <button class="btn mini" id="a-agregar-tar">＋ Agregar tarjeta</button>
+          <button class="btn pri mini" id="a-guardar-tar">Guardar tarjetas</button></div>
         <div class="scroll"><table>
-          <thead><tr><th>Tarjeta</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th>Activa</th></tr></thead>
+          <thead><tr><th style="min-width:150px">Nombre</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th>Activa</th><th></th></tr></thead>
           <tbody id="a-tarjetas"></tbody>
         </table></div>
-        <p class="muted">Una tarjeta inactiva deja de salir en el Atajo del iPhone, pero sus movimientos se conservan. Para dar de alta una tarjeta o categoría nueva, pídemelo (se edita config.json).</p>
+        <p class="muted">Si le cambias el nombre a una tarjeta, también cambia en tus gastos, fijos y meses. Una tarjeta inactiva deja de salir en el Atajo del iPhone, pero sus movimientos se conservan; solo se puede borrar una tarjeta sin movimientos.</p>
       </div>
       <div class="card">
-        <h2>Archivos</h2>
+        <div class="filtros"><h2 style="margin:0; flex:1">Categorías</h2>
+          <button class="btn mini" id="a-agregar-cat">＋ Agregar categoría</button>
+          <button class="btn pri mini" id="a-guardar-cat">Guardar categorías</button></div>
+        <div class="grid tres" id="a-categorias" style="gap:8px"></div>
+        <p class="muted">Puedes empezar el nombre con un emoji (🐶 Mascotas). Si le cambias el nombre a una categoría, también cambia en tus gastos. Solo se puede borrar una categoría sin movimientos.</p>
+      </div>
+      <div class="card" id="a-notas-card" data-con-claude>
+        <h2>Notas para el agente</h2>
+        <p class="muted" style="margin-top:-6px">Contexto que Claude debe tomar en cuenta en sus recomendaciones (por ejemplo: "el presupuesto incluye la renta").</p>
+        <textarea id="a-notas" class="campo-largo" rows="3" maxlength="2000"></textarea>
+        <button class="btn pri" id="a-guardar-notas" style="margin-top:8px">Guardar notas</button>
+      </div>
+      <div class="card">
+        <h2>iCloud y archivos</h2>
+        <div id="a-icloud"></div>
+        <div class="campo" style="margin-top:10px"><label>Carpeta que comparte con el iPhone (déjala vacía para detectarla sola)</label>
+          <input id="a-carpeta" placeholder="Se detecta sola"></div>
+        <button class="btn" id="a-guardar-carpeta">Guardar carpeta</button>
         <p class="muted" id="a-archivos"></p>
+        <div id="a-app"></div>
       </div>
     </section>
   </main>
@@ -437,6 +482,42 @@
     </div>
   </form>
 </dialog>
+
+<!-- Diálogo de compra a meses anterior -->
+<dialog id="dlg-msi">
+  <form method="dialog" id="frm-msi">
+    <h2>Compra a meses anterior</h2>
+    <p class="muted" style="margin-top:-6px">Para compras a meses que hiciste antes de usar la app. Las nuevas regístralas con el Atajo o con ＋ Gasto eligiendo los meses.</p>
+    <div class="campo"><label>Tarjeta de crédito</label><select id="ms-tarjeta" required></select></div>
+    <div class="campo"><label>Descripción</label><input id="ms-desc" required maxlength="80" placeholder="Ej. Televisión"></div>
+    <div class="campo"><label>Categoría</label><select id="ms-categoria" required></select></div>
+    <div class="fila2">
+      <div class="campo"><label>Monto total de la compra</label><input type="number" id="ms-monto" step="0.01" min="1" required inputmode="decimal"></div>
+      <div class="campo"><label>Número de meses</label><input type="number" id="ms-meses" min="2" max="48" required></div>
+    </div>
+    <div class="fila2">
+      <div class="campo"><label>Fecha de compra</label><input type="date" id="ms-fecha" required></div>
+      <div class="campo"><label>Mensualidades ya cobradas</label><input type="number" id="ms-pagados" min="0" max="47" value="0" required></div>
+    </div>
+    <div class="muted" id="ms-info"></div>
+    <div class="error" id="ms-error"></div>
+    <div class="pie-dialogo">
+      <span></span>
+      <span><button type="button" class="btn" id="ms-cancelar">Cancelar</button>
+      <button type="submit" class="btn pri">Agregar</button></span>
+    </div>
+  </form>
+</dialog>
+
+<!-- Asistente de primera vez -->
+<div id="asistente" class="asistente" hidden>
+  <div class="card asis-caja">
+    <div class="asis-pasos" id="asis-barra"></div>
+    <div id="asis-contenido"></div>
+    <div class="error" id="asis-error"></div>
+    <div class="asis-pie"><button class="btn" id="asis-atras">Atrás</button><button class="btn pri" id="asis-siguiente">Siguiente</button></div>
+  </div>
+</div>
 
 <div id="tip"></div>
 <div id="toast"></div>
@@ -489,13 +570,40 @@ let concAgregar = null;  // {archivo, uid} cuando el diálogo agrega un cargo qu
 let P = null;            // periodo elegido
 let cfg = null;
 let editandoFijos = false, msiCambios = {};
+let APP = {};            // versión, sistema, si hay Claude e iCloud
+const txtPeriodo = () => { const d = cfg.dia_inicio_periodo || 15; return d === 1 ? "del 1 a fin de mes" : `${d} al ${d - 1}`; };
+function latir() { if (APP.instalada) fetch("/api/latido", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {}); }
+setInterval(latir, 20000);
+function avisoApp() {
+  const partes = [];
+  if (APP.mover_a_aplicaciones) partes.push(`<b>Mueve la app a Aplicaciones.</b> Ciérrala, arrastra <b>Control de Gastos</b> a la carpeta Aplicaciones y ábrela desde ahí; así funcionan los avisos al iPhone.`);
+  if (!APP.icloud && !cfg.carpeta_icloud) partes.push(textoSinICloud());
+  $("aviso-app").hidden = !partes.length;
+  $("aviso-app").innerHTML = partes.map(x => `<div style="margin:2px 0">⚠️ ${x}</div>`).join("");
+}
+function textoSinICloud() {
+  return APP.sistema === "mac"
+    ? `<b>No encontré iCloud Drive.</b> Actívalo en <b>Ajustes del Sistema › tu nombre › iCloud › iCloud Drive</b>. Mientras tanto, los gastos del iPhone no llegan aquí.`
+    : `<b>No encontré iCloud Drive.</b> Instala <b>iCloud para Windows</b> desde Microsoft Store, inicia sesión con tu Apple ID y activa <b>iCloud Drive</b>. Mientras tanto, los gastos del iPhone no llegan aquí.`;
+}
+const AVISO_CLAUDE = `<h2>✨ Disponible con Claude</h2>
+  <p style="margin:0 0 8px">La conciliación de estados de cuenta, las recomendaciones y las preguntas usan <b>Claude</b>, un asistente de inteligencia artificial.
+  Para activarlas necesitas un plan de pago de Claude (Pro o superior) y <b>Claude Code</b> instalado en esta computadora con tu sesión iniciada.</p>
+  <p class="muted" style="margin:0">Todo lo demás funciona sin Claude. <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Cómo instalar Claude Code</a> · al terminar, recarga esta página.</p>`;
+function pClaude() {
+  const hay = APP.claude !== false;
+  document.querySelectorAll(".aviso-claude").forEach(el => { el.hidden = hay; if (!hay) el.innerHTML = AVISO_CLAUDE; });
+  document.querySelectorAll(".agente-panel, [data-con-claude]").forEach(el => el.hidden = !hay);
+  document.querySelectorAll("[data-sin-claude]").forEach(el => el.hidden = hay);
+  if (!hay) $("c-vacio").hidden = true;
+}
 
 function sinServidor(archivo) {
   document.querySelectorAll(".seccion").forEach(x => x.classList.remove("activa"));
   $("avisos").hidden = false;
   $("avisos").innerHTML = `<h2 style="margin-bottom:8px">${archivo ? "Abriste el archivo directamente" : "El sitio no está encendido"}</h2>
-    <p style="margin:0 0 8px">Para que el sitio lea tus gastos, ábrelo con <b>abrir_sitio.bat</b>
-    (doble clic en la carpeta del proyecto). Se abre solo en <b>http://localhost:8765</b>. Deja abierta la ventana negra mientras lo usas.</p>
+    <p style="margin:0 0 8px">Abre la app <b>Control de Gastos</b> (o, si usas la versión del proyecto, <b>abrir_sitio.bat</b>).
+    Se abre sola en <b>http://localhost:8765</b>.</p>
     <p class="muted" style="margin:0">Si ya lo encendiste: <a href="http://localhost:8765/">abrir http://localhost:8765</a></p>`;
 }
 
@@ -509,6 +617,10 @@ async function cargar(silencioso) {
     return;
   }
   cfg = D.config;
+  APP = D.app || {};
+  if (!tarjetasSucias) tarjetasEdit = null;   // sin cambios pendientes: tomar lo último guardado
+  if (!catsSucias) catsEdit = null;
+  latir();
   try { AG = await api("/api/agente"); } catch { AG = { conciliaciones: [], recomendaciones: null, pdfs_pendientes: [] }; }
   AG.estados_faltantes ||= [];
   const porRevisar = AG.conciliaciones.reduce((a, c) => a + itemsPorRevisar(c).length, 0) + AG.pdfs_pendientes.length + AG.estados_faltantes.length;
@@ -519,7 +631,11 @@ async function cargar(silencioso) {
     sel.add(new Option(p.etiqueta + (p.estado === "actual" ? " · actual" : p.estado === "futuro" ? " · proyección" : ""), p.id));
   sel.value = D.periodos.some(p => p.id === previo) ? previo : (D.periodos.find(p => p.estado === "actual") || D.periodos[0]).id;
   llenarSelects();
-  $("pie-menu").textContent = `Actualizado ${D.generado.slice(11)}`;
+  $("pie-menu").textContent = `Actualizado ${D.generado.slice(11)}` + (APP.version ? ` · v${APP.version}` : "");
+  $("periodo").title = `Periodo de pago (${txtPeriodo()})`;
+  document.querySelector('#f-vista [data-v="mes"]').textContent = `Mes (${txtPeriodo()})`;
+  avisoApp();
+  if (cfg.configurado === false && $("asistente").hidden) abrirAsistente();
   $("avisos").hidden = !D.avisos.length;
   $("lista-avisos").innerHTML = D.avisos.map(a => `<li>${esc(a)}</li>`).join("");
   pintar();
@@ -557,6 +673,7 @@ function pintar() {
   pFaltantes(["resumen", "conciliacion"].includes(s));
   ({ resumen: pResumen, movimientos: pMovimientos, tarjetas: pTarjetas, msi: pMSI, fijos: pFijos,
      historial: pHistorial, conciliacion: pConciliacion, recomendaciones: pRecomendaciones, chat: pChat, ajustes: pAjustes })[s]();
+  pClaude();
 }
 addEventListener("hashchange", pintar);
 $("periodo").addEventListener("change", pintar);
@@ -877,7 +994,7 @@ function pMSI() {
       <td class="num">${mx(c.mensualidad)}</td>
       <td style="white-space:nowrap"><span class="barrita avance"><div style="width:${pct}%; background:var(--s3)"></div></span>${c.pagados}/${c.meses}</td>
       <td class="num">${mx(c.saldo_pendiente)}</td><td style="white-space:nowrap">${fa(c.ultimo_pago)}</td>
-      <td>${editable ? "" : `<button class="icono" data-editar="${c.origen}" title="Editar">✏️</button>`}</td></tr>`;
+      <td>${editable ? `<button class="icono" data-msi-borrar="${fila}" title="Quitar">🗑</button>` : `<button class="icono" data-editar="${c.origen}" title="Editar">✏️</button>`}</td></tr>`;
   }).join("") + `<tr class="total"><td colspan="3">Total</td><td class="num">${mx(sumaDe(lista, "mensualidad"))}</td><td></td><td class="num">${mx(sumaDe(lista, "saldo_pendiente"))}</td><td colspan="2"></td></tr>`;
   document.querySelectorAll("#m-tabla [data-msi]").forEach(el => el.oninput = () => {
     (msiCambios[el.dataset.msi] ||= {})[el.dataset.campo] = el.value; $("m-guardar").hidden = false; });
@@ -928,7 +1045,7 @@ function pFijos() {
     fijosEdit.splice(+el.dataset.quitar, 1); editandoFijos = true; pFijos(); });
 }
 $("fx-agregar").onclick = () => {
-  fijosEdit.push({ nombre: "", monto: 0, tarjeta: "Débito", categoria: cfg.categorias[0].nombre, dia: 15, activo: true, por_confirmar: false });
+  fijosEdit.push({ nombre: "", monto: 0, tarjeta: (cfg.tarjetas.find(t => t.activa !== false) || cfg.tarjetas[0])?.nombre || "", categoria: cfg.categorias[0].nombre, dia: 15, activo: true, por_confirmar: false });
   editandoFijos = true; pFijos();
   const ins = document.querySelectorAll('#fx-tabla [data-k="nombre"]'); ins[ins.length - 1].focus();
 };
@@ -1212,29 +1329,204 @@ $("chat-sugerencias").addEventListener("click", e => { const s = e.target.closes
 $("chat-nueva").onclick = () => { if (chatOcupado) return; CHAT = { sesion: null, mensajes: [] }; guardarChat(); pChat(); };
 
 // ------------------------------------------------------------ AJUSTES
-function pAjustes() {
-  $("a-pres").value = cfg.presupuesto_periodo;
-  $("a-tarjetas").innerHTML = cfg.tarjetas.map((t, i) => `<tr><td>${esc(t.nombre)}</td><td>${t.tipo === "credito" ? "Crédito" : "Débito"}</td>
-    <td>${t.tipo === "credito" ? `<input type="number" min="1" max="31" data-ti="${i}" data-k="corte" value="${t.corte || ""}" style="width:70px">` : "—"}</td>
-    <td>${t.tipo === "credito" ? `<input type="number" min="1" max="60" data-ti="${i}" data-k="dias_para_pagar" value="${t.dias_para_pagar || ""}" style="width:70px">` : "—"}</td>
-    <td><input type="checkbox" data-ti="${i}" data-k="activa" ${t.activa !== false ? "checked" : ""}></td></tr>`).join("");
-  $("a-archivos").innerHTML = `Gastos del iPhone: <code>${esc(D.carpeta)}\\gastos.csv</code><br>Configuración: <code>config.json</code> · MSI de estados de cuenta: <code>data\\msi_iniciales.csv</code><br>
-    Los registros empiezan el ${fa(cfg.inicio)}. Periodo del ${cfg.dia_inicio_periodo || 15} al ${(cfg.dia_inicio_periodo || 15) - 1}.`;
+let tarjetasEdit = null, catsEdit = null, tarjetasSucias = false, catsSucias = false;
+function tablaTarjetas(cont, lista, conActiva, alCambiar) {
+  // tabla editable de tarjetas (se usa en Ajustes y en el asistente)
+  cont.innerHTML = lista.map((t, i) => {
+    const cred = t.tipo === "credito";
+    return `<tr>
+      <td><input data-ti="${i}" data-k="nombre" value="${esc(t.nombre)}" maxlength="40" placeholder="Ej. BBVA Azul"></td>
+      <td><select data-ti="${i}" data-k="tipo"><option value="credito"${cred ? " selected" : ""}>Crédito</option><option value="debito"${cred ? "" : " selected"}>Débito o efectivo</option></select></td>
+      <td>${cred ? `<input type="number" min="1" max="31" data-ti="${i}" data-k="corte" value="${t.corte || ""}" style="width:70px" placeholder="1–31">` : "—"}</td>
+      <td>${cred ? `<input type="number" min="1" max="60" data-ti="${i}" data-k="dias_para_pagar" value="${t.dias_para_pagar || 20}" style="width:70px">` : "—"}</td>
+      ${conActiva ? `<td style="text-align:center"><input type="checkbox" data-ti="${i}" data-k="activa" ${t.activa !== false ? "checked" : ""}></td>` : ""}
+      <td><button class="icono" data-quitar-t="${i}" title="Quitar">🗑</button></td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="vacio">Sin tarjetas.</td></tr>`;
+  cont.querySelectorAll("[data-ti]").forEach(el => el.oninput = () => {
+    const t = lista[el.dataset.ti]; t[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value;
+    if (el.dataset.k === "tipo") { if (t.tipo === "credito") t.dias_para_pagar ||= 20; tablaTarjetas(cont, lista, conActiva, alCambiar); }
+    alCambiar?.();
+  });
+  cont.querySelectorAll("[data-quitar-t]").forEach(el => el.onclick = () => {
+    const t = lista[+el.dataset.quitarT];
+    if (t.original && (D.movimientos.some(m => m.tarjeta === t.original) || (cfg.gastos_fijos || []).some(x => x.tarjeta === t.original)))
+      return toast(`${t.original} tiene movimientos: desmarca "Activa" en lugar de borrarla`);
+    lista.splice(+el.dataset.quitarT, 1); tablaTarjetas(cont, lista, conActiva, alCambiar); alCambiar?.();
+  });
 }
-$("a-guardar-pres").onclick = async () => {
-  try { await api("/api/ajustes", { presupuesto_periodo: $("a-pres").value }); toast("Presupuesto guardado"); await cargar(); }
+function pAjustes() {
+  const dia = cfg.dia_inicio_periodo || 15;
+  $("a-pres").value = cfg.presupuesto_periodo;
+  $("a-dia").value = dia;
+  $("a-inicio").value = cfg.inicio;
+  $("a-periodo-txt").textContent = `Cada periodo va ${dia === 1 ? "del 1 al último día del mes" : `del ${dia} al ${dia - 1} del mes siguiente`}. Lo anterior a la fecha de inicio no se cuenta.`;
+  if (!tarjetasEdit) tarjetasEdit = cfg.tarjetas.map(t => ({ ...t, original: t.nombre, activa: t.activa !== false }));
+  tablaTarjetas($("a-tarjetas"), tarjetasEdit, true, () => tarjetasSucias = true);
+  if (!catsEdit) catsEdit = cfg.categorias.map(c => ({ nombre: c.nombre, original: c.nombre }));
+  pintarCats();
+  $("a-notas").value = cfg.notas_agente || "";
+  $("a-carpeta").value = cfg.carpeta_icloud || "";
+  $("a-icloud").innerHTML = APP.icloud || cfg.carpeta_icloud
+    ? `<span class="estado-ok">✓ Conectado con el iPhone.</span> <span class="muted">Los gastos llegan a <code>${esc(D.carpeta)}</code></span>`
+    : `<span class="estado-mal">${textoSinICloud()}</span>`;
+  $("a-archivos").innerHTML = `Tus datos de esta computadora (configuración, meses, Excel y resultados del agente) están en <code>${esc(APP.carpeta_datos || "")}</code>.<br>
+    Los registros empiezan el ${fa(cfg.inicio)}.`;
+  $("a-app").innerHTML = APP.instalada
+    ? `<p class="muted">Control de Gastos v${esc(APP.version)}. La app se cierra sola unos minutos después de cerrar esta pestaña.</p>
+       <button class="btn" id="a-cerrar">Cerrar la app ahora</button>`
+    : `<p class="muted">Control de Gastos v${esc(APP.version || "")} · modo proyecto (abrir_sitio.bat).</p>`;
+  if ($("a-cerrar")) $("a-cerrar").onclick = async () => {
+    if (!confirm("¿Cerrar Control de Gastos? Para volver a usarla, ábrela de nuevo.")) return;
+    try { await api("/api/apagar", {}); } catch {}
+    document.body.innerHTML = `<div style="max-width:520px; margin:80px auto; text-align:center; font:16px system-ui">
+      <h2>Control de Gastos se cerró</h2><p>Ya puedes cerrar esta pestaña. Para volver, abre la app otra vez.</p></div>`;
+  };
+}
+function pintarCats() {
+  $("a-categorias").innerHTML = catsEdit.map((c, i) => `<div style="display:flex; gap:6px; align-items:center">
+    <input data-ci="${i}" value="${esc(c.nombre)}" maxlength="40" style="flex:1" placeholder="Nueva categoría">
+    <button class="icono" data-quitar-c="${i}" title="Quitar">🗑</button></div>`).join("");
+  $("a-categorias").querySelectorAll("[data-ci]").forEach(el => el.oninput = () => { catsEdit[el.dataset.ci].nombre = el.value; catsSucias = true; });
+  $("a-categorias").querySelectorAll("[data-quitar-c]").forEach(el => el.onclick = () => {
+    const c = catsEdit[+el.dataset.quitarC];
+    if (c.original && (D.movimientos.some(m => m.categoria === c.original) || D.gastos.some(g => g.categoria === c.original)))
+      return toast(`${c.original} tiene movimientos: puedes cambiarle el nombre, pero no borrarla`);
+    catsEdit.splice(+el.dataset.quitarC, 1); catsSucias = true; pintarCats();
+  });
+}
+async function guardarAjuste(cuerpo, msg) {
+  try { await api("/api/ajustes", cuerpo); toast(msg); await cargar(); }
   catch (e) { toast("Error: " + e.message); }
+}
+$("a-guardar-pres").onclick = () => guardarAjuste({ presupuesto_periodo: $("a-pres").value, dia_inicio_periodo: $("a-dia").value, inicio: $("a-inicio").value }, "Guardado");
+$("a-guardar-notas").onclick = () => guardarAjuste({ notas_agente: $("a-notas").value }, "Notas guardadas");
+$("a-guardar-carpeta").onclick = () => guardarAjuste({ carpeta_icloud: $("a-carpeta").value }, "Carpeta guardada");
+$("a-agregar-tar").onclick = () => {
+  tarjetasEdit.push({ nombre: "", tipo: "credito", corte: "", dias_para_pagar: 20, activa: true }); tarjetasSucias = true;
+  tablaTarjetas($("a-tarjetas"), tarjetasEdit, true, () => tarjetasSucias = true);
+  const ins = document.querySelectorAll('#a-tarjetas [data-k="nombre"]'); ins[ins.length - 1].focus();
 };
 $("a-guardar-tar").onclick = async () => {
-  const tarjetas = cfg.tarjetas.map(t => ({ ...t }));
-  document.querySelectorAll("#a-tarjetas [data-ti]").forEach(el => tarjetas[el.dataset.ti][el.dataset.k] = el.type === "checkbox" ? el.checked : el.value);
-  try { await api("/api/ajustes", { tarjetas }); toast("Tarjetas guardadas"); await cargar(); }
+  try { await api("/api/tarjetas", { tarjetas: tarjetasEdit }); tarjetasSucias = false; toast("Tarjetas guardadas"); await cargar(); }
+  catch (e) { toast("Error: " + e.message); }
+};
+$("a-agregar-cat").onclick = () => {
+  catsEdit.push({ nombre: "" }); catsSucias = true; pintarCats();
+  const ins = document.querySelectorAll("#a-categorias [data-ci]"); ins[ins.length - 1].focus();
+};
+$("a-guardar-cat").onclick = async () => {
+  try { await api("/api/categorias", { categorias: catsEdit }); catsSucias = false; toast("Categorías guardadas"); await cargar(); }
   catch (e) { toast("Error: " + e.message); }
 };
 $("a-excel").onclick = async () => {
   $("a-excel-r").textContent = "Generando…";
   try { const r = await api("/api/excel", {}); $("a-excel-r").textContent = "Listo: " + r.ruta; }
   catch (e) { $("a-excel-r").textContent = "Error: " + e.message; }
+};
+
+// ------------------------------------------------------------ compra a meses anterior
+$("m-agregar").onclick = () => {
+  const cred = cfg.tarjetas.filter(t => t.tipo === "credito" && t.corte && t.activa !== false);
+  if (!cred.length) return toast("Primero agrega una tarjeta de crédito en Ajustes");
+  $("ms-tarjeta").innerHTML = cred.map(t => `<option>${esc(t.nombre)}</option>`).join("");
+  $("ms-categoria").innerHTML = cfg.categorias.map(c => `<option>${esc(c.nombre)}</option>`).join("");
+  for (const id of ["ms-desc", "ms-monto", "ms-meses", "ms-fecha"]) $(id).value = "";
+  $("ms-pagados").value = 0; $("ms-error").textContent = ""; infoMSI();
+  $("dlg-msi").showModal(); $("ms-desc").focus();
+};
+function infoMSI() {
+  const monto = +$("ms-monto").value, meses = +$("ms-meses").value, pag = +$("ms-pagados").value || 0;
+  $("ms-info").textContent = monto && meses > 1 ? `Mensualidad de ${mx(monto / meses)} · faltan ${Math.max(meses - pag, 0)} de ${meses}. La última cobrada fue en el corte más reciente.` : "";
+}
+for (const id of ["ms-monto", "ms-meses", "ms-pagados"]) $(id).addEventListener("input", infoMSI);
+$("ms-cancelar").onclick = () => $("dlg-msi").close();
+$("frm-msi").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    await api("/api/msi/agregar", { tarjeta: $("ms-tarjeta").value, descripcion: $("ms-desc").value, categoria: $("ms-categoria").value,
+      monto: $("ms-monto").value, meses: $("ms-meses").value, pagados: $("ms-pagados").value, fecha_compra: $("ms-fecha").value });
+    $("dlg-msi").close(); toast("Compra a meses agregada"); await cargar();
+  } catch (err) { $("ms-error").textContent = err.message; }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-msi-borrar]");
+  if (!b) return;
+  const fila = D.msi_iniciales[+b.dataset.msiBorrar];
+  if (!confirm(`¿Quitar "${fila?.nombre_sugerido || fila?.descripcion_banco || "esta compra"}" de tus compras a meses?`)) return;
+  try { await api("/api/msi/borrar", { fila: +b.dataset.msiBorrar }); msiCambios = {}; toast("Compra quitada"); await cargar(); }
+  catch (err) { toast("Error: " + err.message); }
+});
+
+// ------------------------------------------------------------ asistente de primera vez
+const ATAJO_GASTO = "https://www.icloud.com/shortcuts/bd857808bf5e4c759c6faf147e68a4fa";
+let asis = { paso: 0, presupuesto: "", dia: 15, tarjetas: [] };
+function abrirAsistente() {
+  asis = { paso: 0, presupuesto: "", dia: cfg.dia_inicio_periodo || 15,
+           tarjetas: [{ nombre: "", tipo: "credito", corte: "", dias_para_pagar: 20 }, { nombre: "Efectivo", tipo: "debito" }] };
+  $("asistente").hidden = false; pasoAsistente();
+}
+function pasoAsistente() {
+  const N = 4, p = asis.paso;
+  $("asis-barra").innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i <= p ? "hecho" : ""}"></i>`).join("");
+  $("asis-error").textContent = "";
+  $("asis-atras").style.visibility = p > 0 && p < 3 ? "visible" : "hidden";
+  $("asis-siguiente").textContent = p === 0 ? "Empezar" : p === 2 ? "Guardar" : p === 3 ? "Ir a mi resumen" : "Siguiente";
+  const c = $("asis-contenido");
+  if (p === 0) {
+    c.innerHTML = `<h1>💰 Bienvenido a Control de Gastos</h1>
+      <p>Registras cada gasto en segundos desde tu iPhone y aquí ves cuánto llevas, cuánto te queda, tus tarjetas y tus compras a meses.</p>
+      <p>Para empezar solo necesito tres datos: <b>tu presupuesto</b>, <b>el día en que te pagan</b> y <b>tus tarjetas</b>. Toma unos dos minutos y todo se puede cambiar después en ⚙️ Ajustes.</p>
+      <h3>Conexión con el iPhone</h3>
+      <p style="margin:0">${APP.icloud ? `<span class="estado-ok">✓ Encontré iCloud Drive en esta computadora.</span> Tus gastos del iPhone llegarán solos.` : `<span class="estado-mal">${textoSinICloud()}</span> Puedes continuar y hacerlo después.`}</p>`;
+  } else if (p === 1) {
+    c.innerHTML = `<h1>Tu presupuesto</h1>
+      <p>¿Cuánto quieres gastar como máximo entre un pago y el siguiente? Incluye renta, servicios y suscripciones.</p>
+      <div class="campo"><label>Presupuesto por periodo (pesos)</label><input id="as-pres" type="number" min="1" step="100" inputmode="numeric" value="${esc(asis.presupuesto)}" placeholder="Ej. 20000"></div>
+      <div class="campo"><label>¿Qué día del mes te pagan? (si te pagan dos veces, el primero)</label><input id="as-dia" type="number" min="1" max="28" value="${esc(asis.dia)}"></div>
+      <p class="muted" id="as-dia-txt"></p>`;
+    const txt = () => { const d = +$("as-dia").value; $("as-dia-txt").textContent = d >= 1 && d <= 28 ? `Tu presupuesto se medirá ${d === 1 ? "del 1 al último día de cada mes" : `del ${d} al ${d - 1} del mes siguiente`}.` : "Elige un día entre 1 y 28."; };
+    $("as-pres").oninput = () => asis.presupuesto = $("as-pres").value;
+    $("as-dia").oninput = () => { asis.dia = $("as-dia").value; txt(); };
+    txt(); $("as-pres").focus();
+  } else if (p === 2) {
+    c.innerHTML = `<h1>Tus tarjetas</h1>
+      <p>Agrega las tarjetas con las que pagas. En las de <b>crédito</b> pon el <b>día de corte</b> (viene en tu estado de cuenta) para saber cuánto pagar y cuándo.
+      Si también pagas en efectivo o con débito, déjalos como <b>Débito o efectivo</b>.</p>
+      <div class="scroll"><table><thead><tr><th style="min-width:150px">Nombre</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th></th></tr></thead>
+      <tbody id="as-tarjetas"></tbody></table></div>
+      <button class="btn mini" id="as-agregar" style="margin-top:10px">＋ Agregar otra tarjeta</button>
+      <p class="muted">"Días para pagar" es cuántos días después del corte vence el pago (casi siempre 20).</p>`;
+    tablaTarjetas($("as-tarjetas"), asis.tarjetas, false);
+    $("as-agregar").onclick = () => { asis.tarjetas.push({ nombre: "", tipo: "credito", corte: "", dias_para_pagar: 20 }); tablaTarjetas($("as-tarjetas"), asis.tarjetas, false); };
+  } else {
+    c.innerHTML = `<h1>🎉 ¡Listo!</h1>
+      <p>Ya puedes registrar gastos aquí con <b>＋ Gasto</b>. Para registrarlos desde el iPhone:</p>
+      <ol class="lista-enlaces">
+        <li>En el iPhone abre este enlace y toca <b>Añadir atajo</b>: <a href="${ATAJO_GASTO}" target="_blank" rel="noopener">Atajo "Gasto"</a>.</li>
+        <li>Abre el atajo (mantenlo presionado › <b>Editar</b>) y en cada acción <b>Obtener archivo</b> vuelve a elegir la carpeta <b>iCloud Drive › Gastos</b>.</li>
+        <li>Agrégalo a tu pantalla de inicio para tenerlo a un toque.</li>
+      </ol>
+      <p class="muted">También puedes agregar tus gastos fijos (renta, servicios) en 🔁 Gastos fijos y las compras a meses que ya traías en 📅 Meses sin intereses.</p>`;
+  }
+}
+$("asis-atras").onclick = () => { asis.paso--; pasoAsistente(); };
+$("asis-siguiente").onclick = async () => {
+  const err = m => { $("asis-error").textContent = m; };
+  if (asis.paso === 1) {
+    if (!(+asis.presupuesto > 0)) return err("Escribe tu presupuesto");
+    if (!(+asis.dia >= 1 && +asis.dia <= 28)) return err("El día de pago debe estar entre 1 y 28");
+  }
+  if (asis.paso === 2) {
+    const lista = asis.tarjetas.filter(t => String(t.nombre).trim());
+    if (!lista.length) return err("Agrega al menos una tarjeta");
+    const sinCorte = lista.find(t => t.tipo === "credito" && !(+t.corte >= 1 && +t.corte <= 31));
+    if (sinCorte) return err(`Escribe el día de corte de ${sinCorte.nombre}`);
+    try {
+      await api("/api/asistente", { presupuesto_periodo: asis.presupuesto, dia_inicio_periodo: asis.dia, tarjetas: lista });
+    } catch (e) { return err(e.message); }
+  }
+  if (asis.paso === 3) { $("asistente").hidden = true; location.hash = "resumen"; await cargar(); return; }
+  asis.paso++; pasoAsistente();
 };
 
 // ------------------------------------------------------------ diálogo de gasto
@@ -1248,6 +1540,7 @@ function abrirGasto(id) {
   $("g-borrar").hidden = !g;
   $("g-error").textContent = "";
   const tarjetas = cfg.tarjetas.filter(t => t.activa !== false || t.nombre === g?.tarjeta).map(t => t.nombre);
+  if (!tarjetas.length) { toast("Primero agrega una tarjeta en Ajustes"); location.hash = "ajustes"; return; }
   $("g-tarjeta").innerHTML = tarjetas.map(t => `<option>${esc(t)}</option>`).join("");
   $("g-categoria").innerHTML = cfg.categorias.map(c => `<option>${esc(c.nombre)}</option>`).join("");
   const ahora = new Date(); ahora.setMinutes(ahora.getMinutes() - ahora.getTimezoneOffset());
@@ -1306,7 +1599,8 @@ document.addEventListener("click", e => {
 
 // refresco automático cada minuto (gastos nuevos del iPhone), salvo que estés editando
 setInterval(() => {
-  if ($("dlg").open || editandoFijos || Object.keys(msiCambios).length || document.hidden) return;
+  if ($("dlg").open || $("dlg-msi").open || editandoFijos || Object.keys(msiCambios).length || document.hidden
+      || seccion() === "ajustes" || !$("asistente").hidden) return;
   cargar(true);
 }, 60000);
 
