@@ -9,8 +9,8 @@ Abre el enlace en el iPhone y toca **Añadir atajo**:
 - **Gasto** (captura de gastos): https://www.icloud.com/shortcuts/bd857808bf5e4c759c6faf147e68a4fa
 - **Resumen gastos** (para la automatización de las 20:45, ver [ALERTAS.md](ALERTAS.md)):
   https://www.icloud.com/shortcuts/6a8ce641194540cc86b94ecf893f6a5a
-- **Alertas gastos** (automatización de las 9:00): duplica "Resumen gastos" y cambia la ruta a `alertas.txt`
-  y el título a `Control de Gastos`.
+- **Alertas gastos** (para la automatización de las 9:00):
+  https://www.icloud.com/shortcuts/b6a1532e672b45bf892958070561bb1e
 
 Después de añadirlos, **abre cada atajo y en cada acción "Obtener archivo" vuelve a elegir tu carpeta
 iCloud Drive › Gastos**: la del enlace apunta a la carpeta de quien lo compartió. Antes, corre una vez
