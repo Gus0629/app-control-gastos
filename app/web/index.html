@@ -1239,7 +1239,7 @@ document.addEventListener("click", e => {
     $("g-monto").value = i.monto;
     $("g-tarjeta").value = c.tarjeta;
     $("g-desc").value = i.descripcion;
-    if (["comision", "interes", "iva"].includes(i.tipo)) $("g-categoria").value = cfg.categorias.find(x => x.id === "deudas")?.nombre || $("g-categoria").value;
+    if (["comision", "interes", "iva"].includes(i.tipo)) $("g-categoria").value = (cfg.categorias.find(x => x.id === "intereses") || cfg.categorias.find(x => x.id === "deudas"))?.nombre || $("g-categoria").value;
     actualizarDialogo();
     $("g-categoria").focus();
   }

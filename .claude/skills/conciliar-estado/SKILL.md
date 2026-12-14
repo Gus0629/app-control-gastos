@@ -71,5 +71,9 @@ Resume por tarjeta: cuánto dice el banco vs. la plataforma, qué falta capturar
 (¿otra tarjeta? ¿aún no se cobra?), diferencias de monto, y cualquier interés o comisión. Recuérdale que en
 `http://localhost:8765/#conciliacion` puede agregar con un clic lo que falta o marcarlo como ignorado.
 No modifiques `gastos.csv` tú mismo salvo que el usuario lo pida.
+Intereses, IVA de intereses y comisiones del banco van en la categoría **📈 Intereses** (nunca en 🏦 Deudas),
+con fecha del inicio del periodo en que se pagan y descripción "Intereses + IVA <Tarjeta> (corte <d-mmm>)".
+Si hay compras a meses CON intereses, su interés e IVA ya vienen dentro de la mensualidad: réstalos para no
+contarlos dos veces.
 
 Después, si hubo cambios importantes, ofrece actualizar las recomendaciones (skill `recomendaciones`).

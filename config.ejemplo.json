@@ -29,6 +29,7 @@
     {"nombre": "🤝 Amigos",            "id": "amigos"},
     {"nombre": "📄 Trámites",          "id": "tramites"},
     {"nombre": "🏦 Deudas",            "id": "deudas"},
+    {"nombre": "📈 Intereses",         "id": "intereses"},
     {"nombre": "📆 Gasto Anual",       "id": "anual"}
   ],
 
