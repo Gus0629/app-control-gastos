@@ -1,4 +1,4 @@
-"""Avisos de estados de cuenta que ya deberían estar y aún no se concilian.
+"""Avisos de estados de cuenta que ya deberían estar y aún no se concilian, y de pagos de tarjeta próximos.
 
 Escribe iCloud Drive/Gastos/alertas.txt (lo lee una automatización del iPhone y manda una notificación).
 Si no hay nada pendiente, borra el archivo.
@@ -79,12 +79,30 @@ def estados_faltantes(cfg: dict | None = None, dia: date | None = None) -> list[
     return faltan
 
 
-def texto_alertas(faltan: list[dict], pdfs_pendientes: int) -> str:
+DIAS_AVISO_PAGO = 3  # recordar el pago de una tarjeta cuando faltan estos días o menos
+
+
+def pagos_por_hacer(pagos_tarjetas: dict, dia: date | None = None) -> list[dict]:
+    """Tarjetas con estado de cuenta sin pagar completo cuya fecha límite está cerca (o es hoy)."""
+    dia = dia or hoy()
+    salida = []
+    for nombre, p in pagos_tarjetas.items():
+        dias = (date.fromisoformat(p["limite"]) - dia).days
+        if p["estado"] in ("pendiente", "parcial") and 0 <= dias <= DIAS_AVISO_PAGO:
+            salida.append({"tarjeta": nombre, **p})
+    return sorted(salida, key=lambda x: x["limite"])
+
+
+def texto_alertas(faltan: list[dict], pdfs_pendientes: int, por_pagar: list[dict] | None = None,
+                  pagadas: set[str] | None = None) -> str:
     f = lambda iso: f"{date.fromisoformat(iso).day} {G.MESES[date.fromisoformat(iso).month - 1]}"  # noqa: E731
+    pagadas = pagadas or set()
     # Cortas: el banner del iPhone muestra pocas líneas
-    lineas = [f"📄 {x['tarjeta']}: cortó {f(x['corte'])}, pagar antes del {f(x['limite_pago'])}" for x in faltan]
-    if faltan:
-        lineas.insert(0, "Estados de cuenta por subir:")
+    lineas = [f"💳 {x['tarjeta']}: pagar ${x['falta']:,.2f} antes del {f(x['limite'])}" for x in por_pagar or []]
+    estados = [f"📄 {x['tarjeta']}: cortó {f(x['corte'])}" + ("" if f"{x['tarjeta']}|{x['corte']}" in pagadas
+               else f", pagar antes del {f(x['limite_pago'])}") for x in faltan]
+    if estados:
+        lineas += ["Estados de cuenta por subir:"] + estados
     if pdfs_pendientes:
         lineas.append(f"🔍 {pdfs_pendientes} PDF sin conciliar")
     return "\n".join(lineas)
@@ -100,14 +118,20 @@ def escribir_alertas() -> dict:
         pendientes = len(A.pendientes())
     except Exception:  # noqa: BLE001
         pendientes = 0
-    texto = texto_alertas(faltan, pendientes)
+    try:
+        pt = G.calcular(escribir_archivos_iphone=False)["pagos_tarjetas"]
+    except Exception:  # noqa: BLE001
+        pt = {}
+    pagadas = {f"{n}|{p['corte']}" for n, p in pt.items() if p["estado"] == "pagada"}
+    por_pagar = pagos_por_hacer(pt)
+    texto = texto_alertas(faltan, pendientes, por_pagar, pagadas)
     ruta = G.carpeta_icloud(cfg) / "alertas.txt"
     if texto:
         if not ruta.exists() or ruta.read_text(encoding="utf-8") != texto:
             ruta.write_text(texto, encoding="utf-8", newline="\n")
     elif ruta.exists():
         ruta.unlink()
-    return {"faltan": faltan, "pdfs_pendientes": pendientes, "texto": texto}
+    return {"faltan": faltan, "pdfs_pendientes": pendientes, "por_pagar": por_pagar, "texto": texto}
 
 
 def main():

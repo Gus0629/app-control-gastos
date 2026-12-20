@@ -122,6 +122,7 @@
   .tag.prog { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
   .tag.conf { background: var(--warn-soft); color: var(--warn); }
   .tag.mal { background: var(--bad-soft); color: var(--bad); }
+  .tag.ok { background: transparent; border: 1px solid var(--good); color: var(--good); }
   .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
   .avisos { background: var(--warn-soft); box-shadow: none; }
   .avisos li { margin: 2px 0; }
@@ -314,10 +315,11 @@
 
     <!-- TARJETAS -->
     <section class="seccion" id="s-tarjetas">
-      <p class="muted" style="margin-top:0">Cada tarjeta de crédito va de corte a corte. "Por pagar" es lo que suma el último corte según lo registrado aquí (gastos + mensualidades + fijos); no incluye saldos anteriores, intereses ni lo que no hayas capturado.</p>
+      <p class="muted" style="margin-top:0">Cada tarjeta de crédito va de corte a corte. "Por pagar" es lo que suma el último corte según lo registrado aquí (gastos + mensualidades + fijos); no incluye saldos anteriores, intereses ni lo que no hayas capturado. Con "Registrar pago" anotas lo que pagaste y, si quieres, el monto exacto del estado de cuenta.</p>
       <div class="grid tres" id="g-tarjetas"></div>
       <div class="card" id="detalle-tarjeta" hidden style="margin-top:14px">
         <div class="filtros"><h2 style="margin:0; flex:1" id="dt-titulo"></h2><select id="dt-ciclo"></select></div>
+        <div id="dt-pagos"></div>
         <div class="scroll"><table>
           <thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th class="num">Monto</th></tr></thead>
           <tbody id="dt-movs"></tbody>
@@ -530,6 +532,33 @@
       <span style="flex:1"></span>
       <button type="button" class="btn" id="g-cancelar">Cancelar</button>
       <button type="submit" class="btn pri" id="g-guardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Diálogo de pago a tarjeta -->
+<dialog id="dlg-pago">
+  <form method="dialog" id="frm-pago">
+    <h2 id="pg-titulo">Registrar pago</h2>
+    <div class="campo"><label>Estado de cuenta</label><select id="pg-corte" required></select></div>
+    <div class="muted" id="pg-info" style="margin:-4px 0 10px"></div>
+    <div class="fila2">
+      <div class="campo"><label>Fecha del pago</label><input type="date" id="pg-fecha" required></div>
+      <div class="campo"><label>Monto pagado</label><input type="number" id="pg-monto" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
+    </div>
+    <div class="campo"><label>Nota (opcional)</label><input id="pg-nota" maxlength="80" placeholder="Ej. desde la cuenta de nómina"></div>
+    <h3 style="margin:14px 0 6px">Montos del estado de cuenta <span class="muted" style="font-weight:400">(opcional)</span></h3>
+    <p class="muted" style="margin:0 0 8px">Si los capturas, la app usa estos en lugar de su cálculo (que no incluye saldos anteriores ni intereses).</p>
+    <div class="fila2">
+      <div class="campo"><label>Pago para no generar intereses</label><input type="number" id="pg-estado" step="0.01" min="0" inputmode="decimal"></div>
+      <div class="campo"><label>Pago mínimo</label><input type="number" id="pg-minimo" step="0.01" min="0" inputmode="decimal"></div>
+    </div>
+    <div class="campo"><label>Fecha límite de pago del estado</label><input type="date" id="pg-limite"></div>
+    <div class="error" id="pg-error"></div>
+    <div class="pie-dialogo">
+      <span></span>
+      <span><button type="button" class="btn" id="pg-cancelar">Cancelar</button>
+      <button type="submit" class="btn pri">Guardar</button></span>
     </div>
   </form>
 </dialog>
@@ -773,8 +802,9 @@ function infoTarjeta(t) {
   const ultCorte = corteAnterior(proxCorte, t.corte);      // ya cortó
   const enCurso = movs.filter(m => m.corte === proxCorte);
   const cortado = movs.filter(m => m.corte === ultCorte);
-  const limite = sumarDias(ultCorte, t.dias_para_pagar || 20);
-  const limiteProx = sumarDias(proxCorte, t.dias_para_pagar || 20);
+  const estados = (D.pagos || {}).estados || {};   // fecha límite real si la capturaste del estado de cuenta
+  const limite = estados[`${t.nombre}|${ultCorte}`]?.limite || sumarDias(ultCorte, t.dias_para_pagar || 20);
+  const limiteProx = estados[`${t.nombre}|${proxCorte}`]?.limite || sumarDias(proxCorte, t.dias_para_pagar || 20);
   return { t, movs, proxCorte, ultCorte, limite, limiteProx, enCurso, cortado,
            aPagar: sumar(cortado), acumulado: sumar(enCurso.filter(m => !m.programado)), programado: sumar(enCurso.filter(m => m.programado)),
            msiMes: sumar(enCurso.filter(m => m.tipo === "msi")), inicioDatos: cfg.inicio };
@@ -865,12 +895,17 @@ function pResumen() {
   const pagos = [];
   for (const t of cfg.tarjetas.filter(t => t.activa !== false && t.tipo === "credito")) {
     const i = infoTarjeta(t);
-    if (i.aPagar > 0 && i.limite >= D.hoy) pagos.push({ t: t.nombre, monto: i.aPagar, fecha: i.limite, corte: i.ultCorte });
-    if (i.enCurso.length) pagos.push({ t: t.nombre, monto: sumar(i.enCurso), fecha: i.limiteProx, corte: i.proxCorte, futuro: true });
+    const pg = (D.pagos_tarjetas || {})[t.nombre];
+    if (pg && pg.estado === "pagada" && i.limite >= D.hoy) pagos.push({ t: t.nombre, monto: pg.pagado, fecha: i.limite, corte: i.ultCorte, pagada: true });
+    else if ((pg ? pg.falta : i.aPagar) > 0 && i.limite >= D.hoy) pagos.push({ t: t.nombre, monto: pg ? pg.falta : i.aPagar, fecha: i.limite, corte: i.ultCorte, parcial: pg && pg.estado === "parcial" });
+    if (i.enCurso.length) {
+      const adelantado = sumar(pagosTarjeta(t.nombre, i.proxCorte)), monto = sumar(i.enCurso) - adelantado;
+      pagos.push({ t: t.nombre, monto: monto > 0.005 ? monto : adelantado, fecha: i.limiteProx, corte: i.proxCorte, futuro: monto > 0.005, pagada: monto <= 0.005 });
+    }
   }
   pagos.sort((a, b) => a.fecha.localeCompare(b.fecha));
   $("r-pagos").innerHTML = pagos.slice(0, 8).map(p => `<li><span><b>${esc(p.t)}</b><br><span class="muted">${p.futuro ? "ciclo en curso, corta" : "cortó"} ${f(p.corte)} · pagar antes del ${f(p.fecha)}</span></span>
-    <span class="num">${mx(p.monto)}${p.futuro ? '<br><span class="tag prog">acumulando</span>' : dias(D.hoy, p.fecha) <= 5 ? '<br><span class="tag mal">pronto</span>' : ""}</span></li>`).join("")
+    <span class="num">${mx(p.monto)}${p.pagada ? '<br><span class="tag ok">✓ pagada</span>' : p.futuro ? '<br><span class="tag prog">acumulando</span>' : (p.parcial ? '<br><span class="tag conf">falta</span>' : "") + (dias(D.hoy, p.fecha) <= 5 ? '<br><span class="tag mal">pronto</span>' : "")}</span></li>`).join("")
     || `<li class="vacio">Sin pagos registrados.</li>`;
 
   // próximos cargos
@@ -998,24 +1033,93 @@ function pTarjetas() {
       <div class="linea"><b>Disponible hoy</b><b class="num">${mx(i.saldo)}</b></div>
       ${i.proxRecarga ? `<div class="linea"><span class="muted">Próximo depósito (${f(i.proxRecarga)})</span><span class="num">+${mx(i.recarga)}</span></div>` : ""}
       <div class="muted">Calculado desde el saldo del ${f(i.saldoDesde)} con lo que registras.</div>` : ""}</div>`;
-    const vencido = i.limite < D.hoy;
+    const vencido = i.limite < D.hoy, pg = (D.pagos_tarjetas || {})[t.nombre];
     const parcial = i.ultCorte <= cfg.inicio || corteAnterior(i.ultCorte, t.corte) < cfg.inicio;
     return `<div class="card tarjeta-card" data-t="${esc(t.nombre)}" style="cursor:pointer">
       <h2>${esc(t.nombre)} <span class="muted" style="font-weight:400">· corta el ${t.corte}</span></h2>
-      <div class="muted">Por pagar (cortó ${f(i.ultCorte)})</div>
-      <div class="cifra">${mx(i.aPagar)}</div>
-      <div class="linea"><span class="muted">Pagar antes del</span><span>${fa(i.limite)} ${vencido ? '<span class="tag prog">ya pasó</span>' : dias(D.hoy, i.limite) <= 5 ? '<span class="tag mal">pronto</span>' : ""}</span></div>
-      ${parcial ? '<div class="muted">Ciclo incompleto: los registros empiezan el ' + f(cfg.inicio) + "</div>" : ""}
+      <div class="muted">Por pagar (cortó ${f(i.ultCorte)})${pg && pg.del_estado ? ' <span class="tag">del estado de cuenta</span>' : ""}</div>
+      <div class="cifra">${mx(pg ? pg.monto : i.aPagar)} ${etqPago(pg, vencido, i.limite)}</div>
+      <div class="linea"><span class="muted">Pagar antes del</span><span>${fa(i.limite)}</span></div>
+      ${pg && pg.pagado ? `<div class="linea"><span class="muted">Ya pagaste</span><span class="num bien">${mx(pg.pagado)}</span></div>` : ""}
+      ${pg && pg.estado === "parcial" ? `<div class="linea"><b>Falta</b><b class="num">${mx(pg.falta)}</b></div>` : ""}
+      ${pg && pg.minimo != null && pg.estado !== "pagada" ? `<div class="linea"><span class="muted">Pago mínimo ${mx(pg.minimo)}</span><span>${pg.cubre_minimo ? '<span class="tag ok">cubierto</span>' : '<span class="tag mal">sin cubrir</span>'}</span></div>` : ""}
+      ${parcial && !(pg && pg.del_estado) ? '<div class="muted">Ciclo incompleto: los registros empiezan el ' + f(cfg.inicio) + ". Captura el monto del estado de cuenta al registrar el pago.</div>" : ""}
+      <div style="margin-top:10px"><button class="btn mini" data-pagar="${esc(t.nombre)}">💳 Registrar pago</button></div>
       <h3>Ciclo en curso · corta ${f(i.proxCorte)}</h3>
       <div class="linea"><span class="muted">Acumulado</span><span class="num">${mx(i.acumulado)}</span></div>
       <div class="linea"><span class="muted">Programado (fijos y meses)</span><span class="num">${mx(i.programado)}</span></div>
       <div class="linea"><span class="muted">De eso, mensualidades</span><span class="num">${mx(i.msiMes)}</span></div>
       <div class="linea"><b>Total estimado</b><b class="num">${mx(i.acumulado + i.programado)}</b></div>
+      ${pagosTarjeta(t.nombre, i.proxCorte).length ? `<div class="linea"><span class="muted">Ya pagaste (adelantado)</span><span class="num bien">${mx(sumar(pagosTarjeta(t.nombre, i.proxCorte)))}</span></div>` : ""}
     </div>`;
   }).join("");
   document.querySelectorAll("#g-tarjetas [data-t]").forEach(el => el.onclick = () => { tarjetaSel = el.dataset.t; detalleTarjeta(true); });
+  document.querySelectorAll("#g-tarjetas [data-pagar]").forEach(el => el.onclick = e => { e.stopPropagation(); abrirPago(el.dataset.pagar); });
   detalleTarjeta(false);
 }
+function etqPago(pg, vencido, limite) {
+  if (!pg) return "";
+  if (pg.estado === "pagada") return '<span class="tag ok">✓ pagada</span>';
+  if (pg.estado === "sin_cargos") return '<span class="tag ok">sin cargos</span>';
+  if (vencido) return '<span class="tag mal">venció sin pagar completo</span>';
+  const p = pg.estado === "parcial" ? '<span class="tag conf">pago parcial</span>' : "";
+  return p + (dias(D.hoy, limite) <= 5 ? '<span class="tag mal">pronto</span>' : "");
+}
+const pagosTarjeta = (tarjeta, corte) => ((D.pagos || {}).pagos || []).filter(p => p.tarjeta === tarjeta && p.corte === corte);
+function pintarPagosDetalle(t, corte, credito) {
+  const cont = $("dt-pagos");
+  if (!credito || !corte) { cont.innerHTML = ""; return; }
+  const ps = pagosTarjeta(t.nombre, corte), est = ((D.pagos || {}).estados || {})[`${t.nombre}|${corte}`];
+  if (!ps.length && !est) { cont.innerHTML = ""; return; }
+  cont.innerHTML = `<h3 style="margin:10px 0 6px">Pagos a este estado de cuenta</h3>
+    ${est ? `<p class="muted" style="margin:0 0 6px">Estado de cuenta: ${est.pago_no_intereses != null ? "pago para no generar intereses " + mx(est.pago_no_intereses) : ""}${est.pago_no_intereses != null && est.minimo != null ? " · " : ""}${est.minimo != null ? "mínimo " + mx(est.minimo) : ""}</p>` : ""}
+    ${ps.length ? `<div class="scroll"><table><tbody>${ps.map(p => `<tr><td>${f(p.fecha)}</td><td>${esc(p.nota || "Pago")}</td>
+      <td class="num bien">${mx(p.monto)}</td><td style="width:1%"><button class="icono" data-borrar-pago="${esc(p.id)}" title="Borrar pago">🗑</button></td></tr>`).join("")}
+      <tr class="total"><td colspan="2">Total pagado</td><td class="num">${mx(sumar(ps))}</td><td></td></tr></tbody></table></div>` : ""}`;
+  cont.querySelectorAll("[data-borrar-pago]").forEach(b => b.onclick = async () => {
+    if (!confirm("¿Borrar este pago?")) return;
+    try { await api("/api/pagos/borrar", { id: b.dataset.borrarPago }); toast("Pago borrado"); await cargar(); }
+    catch (err) { toast("Error: " + err.message); }
+  });
+}
+let pagoTarjeta = null;
+function abrirPago(nombre) {
+  const t = cfg.tarjetas.find(x => x.nombre === nombre);
+  if (!t) return;
+  pagoTarjeta = t;
+  const i = infoTarjeta(t);
+  $("pg-titulo").textContent = `Registrar pago · ${t.nombre}`;
+  $("pg-corte").innerHTML = [[i.ultCorte, i.limite], [i.proxCorte, i.limiteProx]].map(([c, lim], k) =>
+    `<option value="${c}">Corte ${fa(c)}${k ? " (ciclo en curso)" : ""} · pagar antes del ${fa(lim)}</option>`).join("");
+  $("pg-fecha").value = D.hoy; $("pg-nota").value = ""; $("pg-error").textContent = "";
+  llenarPago();
+  $("dlg-pago").showModal(); $("pg-monto").focus();
+}
+function llenarPago() {
+  const t = pagoTarjeta, corte = $("pg-corte").value;
+  const est = ((D.pagos || {}).estados || {})[`${t.nombre}|${corte}`] || {};
+  $("pg-estado").value = est.pago_no_intereses ?? ""; $("pg-minimo").value = est.minimo ?? ""; $("pg-limite").value = est.limite ?? "";
+  const calc = sumar(D.movimientos.filter(m => m.tarjeta === t.nombre && m.corte === corte));
+  const monto = est.pago_no_intereses ?? calc, pagado = sumar(pagosTarjeta(t.nombre, corte)), falta = Math.max(monto - pagado, 0);
+  $("pg-monto").value = falta > 0.005 ? falta.toFixed(2) : "";
+  $("pg-info").innerHTML = `${est.pago_no_intereses != null ? "Según el estado de cuenta" + (est.de_conciliacion ? " (leído del PDF conciliado)" : "") : "Según lo registrado en la app"}: ${mx(monto)}`
+    + (pagado ? ` · ya pagaste ${mx(pagado)} · falta ${mx(falta)}` : "");
+}
+$("pg-corte").addEventListener("change", llenarPago);
+$("pg-cancelar").onclick = () => $("dlg-pago").close();
+$("frm-pago").addEventListener("submit", async e => {
+  e.preventDefault();
+  const monto = $("pg-monto").value, estado = $("pg-estado").value, minimo = $("pg-minimo").value, limite = $("pg-limite").value;
+  const est = ((D.pagos || {}).estados || {})[`${pagoTarjeta.nombre}|${$("pg-corte").value}`] || {};
+  const cambioEstado = String(est.pago_no_intereses ?? "") !== estado || String(est.minimo ?? "") !== minimo || (est.limite ?? "") !== limite;
+  if (!(+monto > 0) && !cambioEstado) { $("pg-error").textContent = "Escribe el monto pagado o los montos del estado de cuenta"; return; }
+  const cuerpo = { tarjeta: pagoTarjeta.nombre, corte: $("pg-corte").value, fecha: $("pg-fecha").value, monto, nota: $("pg-nota").value };
+  if (cambioEstado) Object.assign(cuerpo, { pago_no_intereses: estado, minimo, limite });
+  try {
+    await api("/api/pagos/guardar", cuerpo);
+    $("dlg-pago").close(); toast(+monto > 0 ? "Pago registrado" : "Estado de cuenta guardado"); await cargar();
+  } catch (err) { $("pg-error").textContent = err.message; }
+});
 function detalleTarjeta(nuevo) {
   const t = cfg.tarjetas.find(x => x.nombre === tarjetaSel);
   if (!t) { $("detalle-tarjeta").hidden = true; return; }
@@ -1023,13 +1127,16 @@ function detalleTarjeta(nuevo) {
   $("dt-titulo").textContent = t.nombre;
   const sel = $("dt-ciclo"), credito = t.tipo === "credito" && t.corte;
   const movs = D.movimientos.filter(m => m.tarjeta === t.nombre);
-  const claves = credito ? [...new Set(movs.map(m => m.corte))].sort() : D.periodos.map(p => p.id);
+  const conPagos = credito ? [...((D.pagos || {}).pagos || []).filter(p => p.tarjeta === t.nombre).map(p => p.corte),
+    ...Object.keys((D.pagos || {}).estados || {}).filter(k => k.startsWith(t.nombre + "|")).map(k => k.slice(t.nombre.length + 1))] : [];
+  const claves = credito ? [...new Set([...movs.map(m => m.corte), ...conPagos])].filter(Boolean).sort() : D.periodos.map(p => p.id);
   if (nuevo || ![...sel.options].some(o => o.value === sel.value) || sel.dataset.t !== t.nombre) {
     sel.innerHTML = ""; sel.dataset.t = t.nombre;
     for (const c of claves) sel.add(new Option(credito ? `Corte ${fa(c)}` : D.periodos.find(p => p.id === c).etiqueta, c));
     sel.value = credito ? (claves.find(c => c >= D.hoy) || claves.at(-1) || "") : P.id;
   }
   const lista = movs.filter(m => credito ? m.corte === sel.value : m.periodo === sel.value);
+  pintarPagosDetalle(t, sel.value, credito);
   $("dt-movs").innerHTML = lista.map(m => `<tr class="${m.programado ? "prog" : ""}"><td>${f(m.fecha)}</td><td>${esc(m.categoria)}</td>
     <td>${esc(m.descripcion)}${etiquetas(m)}</td><td class="num">${mx(m.monto)}</td></tr>`).join("")
     + (lista.length ? `<tr class="total"><td colspan="3">Total</td><td class="num">${mx(sumar(lista))}</td></tr>` : `<tr><td colspan="4" class="vacio">Sin movimientos.</td></tr>`);
@@ -1323,8 +1430,11 @@ function alertas() {
   // pagos de tarjeta próximos
   for (const t of cfg.tarjetas.filter(t => t.activa !== false && t.tipo === "credito")) {
     const i = infoTarjeta(t);
-    if (i.aPagar > 0 && i.limite >= D.hoy && dias(D.hoy, i.limite) <= 5)
-      out.push({ icono: "🔴", txt: `Paga <b>${esc(t.nombre)}</b> antes del ${f(i.limite)} (${mx0(i.aPagar)} registrados; revisa el monto exacto en tu app del banco).` });
+    const pg = (D.pagos_tarjetas || {})[t.nombre];
+    if (pg && !["pendiente", "parcial"].includes(pg.estado)) continue;
+    const falta = pg ? pg.falta : i.aPagar;
+    if (falta > 0 && i.limite >= D.hoy && dias(D.hoy, i.limite) <= 5)
+      out.push({ icono: "🔴", txt: `Paga <b>${esc(t.nombre)}</b> antes del ${f(i.limite)} (${pg && pg.estado === "parcial" ? "faltan " + mx0(falta) : mx0(falta) + (pg && pg.del_estado ? " según tu estado de cuenta" : " registrados; revisa el monto exacto en tu app del banco")}).` });
   }
   const estimados = (cfg.gastos_fijos || []).filter(x => x.activo !== false && x.por_confirmar);
   if (estimados.length) out.push({ icono: "🔵", txt: `Confirma el monto de ${estimados.length} gasto${estimados.length > 1 ? "s" : ""} fijo${estimados.length > 1 ? "s" : ""} estimado${estimados.length > 1 ? "s" : ""}: ${estimados.map(x => esc(x.nombre)).join(", ")}.` });

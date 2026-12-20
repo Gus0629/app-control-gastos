@@ -142,6 +142,78 @@ def borrar_gasto(d: dict):
     escribir_lineas(ruta, lineas)
 
 
+# ---------------------------------------------------------------- pagos a tarjetas (data/pagos.json)
+
+def escribir_pagos(d: dict):
+    G.PAGOS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = G.PAGOS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, G.PAGOS)
+
+
+def pago_tarjeta_y_corte(d: dict) -> tuple[str, str]:
+    tarjeta = limpiar(d.get("tarjeta"))
+    t = next((x for x in G.cargar_config()["tarjetas"] if x["nombre"] == tarjeta), None)
+    if not t or t.get("tipo") != "credito":
+        raise ErrorUsuario(f"Tarjeta de crédito desconocida: {tarjeta!r}")
+    try:
+        corte = G.date.fromisoformat(limpiar(d.get("corte"))[:10]).isoformat()
+    except ValueError:
+        raise ErrorUsuario("Elige el estado de cuenta (fecha de corte)")
+    return tarjeta, corte
+
+
+def monto_opcional(valor, que: str):
+    if valor in (None, ""):
+        return None
+    try:
+        x = round(G.numero(str(valor)), 2)
+    except ValueError:
+        raise ErrorUsuario(f"{que}: monto no válido")
+    if x < 0 or x > 10_000_000:
+        raise ErrorUsuario(f"{que}: monto no válido")
+    return x
+
+
+def guardar_estado_y_pago(d: dict):
+    """Monto real del estado de cuenta (opcional) y un pago (opcional) a ese estado."""
+    tarjeta, corte = pago_tarjeta_y_corte(d)
+    datos = G.cargar_pagos()
+    if "pago_no_intereses" in d or "minimo" in d or "limite" in d:
+        clave = f"{tarjeta}|{corte}"
+        limite = limpiar(d.get("limite"))[:10] or None
+        if limite:
+            try:
+                limite = G.date.fromisoformat(limite).isoformat()
+            except ValueError:
+                raise ErrorUsuario("Fecha límite de pago no válida")
+        estado = {k: v for k, v in {"pago_no_intereses": monto_opcional(d.get("pago_no_intereses"), "Pago para no generar intereses"),
+                                     "minimo": monto_opcional(d.get("minimo"), "Pago mínimo"), "limite": limite}.items() if v is not None}
+        if estado:
+            datos["estados"][clave] = estado
+        else:
+            datos["estados"].pop(clave, None)
+    monto = monto_opcional(d.get("monto"), "Monto pagado")
+    if monto:
+        try:
+            fecha = G.date.fromisoformat(limpiar(d.get("fecha"))[:10]).isoformat()
+        except ValueError:
+            raise ErrorUsuario("Fecha del pago no válida")
+        datos["pagos"].append({"id": uuid.uuid4().hex[:10], "tarjeta": tarjeta, "corte": corte, "fecha": fecha,
+                               "monto": monto, "nota": limpiar(d.get("nota"))[:80]})
+        datos["pagos"].sort(key=lambda p: (p["fecha"], p["tarjeta"]))
+    escribir_pagos(datos)
+
+
+def borrar_pago(d: dict):
+    datos = G.cargar_pagos()
+    antes = len(datos["pagos"])
+    datos["pagos"] = [p for p in datos["pagos"] if p.get("id") != d.get("id")]
+    if len(datos["pagos"]) == antes:
+        raise ErrorUsuario("Ese pago ya no existe. Recarga la página.", 409)
+    escribir_pagos(datos)
+
+
 # ---------------------------------------------------------------- config.json
 
 guardar_config = G.guardar_config
@@ -282,6 +354,13 @@ def renombrar_en_datos(campo: str, viejo: str, nuevo: str):
                 if j.get("tarjeta") == viejo:
                     j["tarjeta"] = nuevo
                     r.write_text(json.dumps(j, ensure_ascii=False, indent=1), encoding="utf-8")
+        pg = G.cargar_pagos()
+        if any(p.get("tarjeta") == viejo for p in pg["pagos"]) or any(k.startswith(viejo + "|") for k in pg["estados"]):
+            for p in pg["pagos"]:
+                if p.get("tarjeta") == viejo:
+                    p["tarjeta"] = nuevo
+            pg["estados"] = {(nuevo + k[len(viejo):] if k.startswith(viejo + "|") else k): v for k, v in pg["estados"].items()}
+            escribir_pagos(pg)
         omit = AL.omitidos()
         if any(k.startswith(viejo + "|") for k in omit):
             AL.OMITIDOS.write_text(json.dumps(sorted(nuevo + k[len(viejo):] if k.startswith(viejo + "|") else k for k in omit),
@@ -716,6 +795,8 @@ RUTAS_POST = {
     "/api/fijos": lambda d: guardar_fijos(d["fijos"]),
     "/api/ajustes": guardar_ajustes,
     "/api/msi": lambda d: guardar_msi(d["cambios"]),
+    "/api/pagos/guardar": guardar_estado_y_pago,
+    "/api/pagos/borrar": borrar_pago,
 }
 
 

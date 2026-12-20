@@ -24,6 +24,7 @@ import rutas  # noqa: E402
 RAIZ = rutas.DATOS                      # datos de la persona (en modo desarrollador, el repositorio)
 CONFIG = RAIZ / "config.json"
 MSI_INICIALES = RAIZ / "data" / "msi_iniciales.csv"
+PAGOS = RAIZ / "data" / "pagos.json"    # pagos a tarjetas y montos reales de cada estado de cuenta
 SALIDA = RAIZ / "reporte"
 PLANTILLA_WEB = rutas.CODIGO / "app" / "plantilla.html"
 EJEMPLO_CONFIG = rutas.CODIGO / "config.ejemplo.json"
@@ -153,6 +154,92 @@ def cargar_config() -> dict:
         guardar_config(config_inicial())
     with open(CONFIG, encoding="utf-8") as f:
         return json.load(f)
+
+
+def cargar_pagos() -> dict:
+    """{"pagos": [{id, tarjeta, corte, fecha, monto, nota}], "estados": {"tarjeta|corte": {pago_no_intereses, minimo, limite}}}"""
+    try:
+        d = json.loads(PAGOS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {"pagos": list(d.get("pagos") or []), "estados": dict(d.get("estados") or {})}
+
+
+def corte_nominal(fecha_real: date, dia_corte: int, tolerancia: int = 5) -> date | None:
+    """El corte de la app (día fijo) que corresponde a un corte real que el banco movió por fin de semana o festivo."""
+    candidatos = []
+    for k in (-1, 0, 1):
+        a, m = sumar_meses(fecha_real.year, fecha_real.month, k)
+        candidatos.append(dia_seguro(a, m, dia_corte))
+    mejor = min(candidatos, key=lambda c: abs((c - fecha_real).days))
+    return mejor if abs((mejor - fecha_real).days) <= tolerancia else None
+
+
+def estados_con_conciliacion(cfg: dict, pagos: dict) -> dict:
+    """Montos de cada estado de cuenta: los que capturaste a mano y, donde falten, los del PDF conciliado."""
+    estados = {k: dict(v) for k, v in pagos["estados"].items()}
+    carpeta = RAIZ / "data" / "agente" / "conciliaciones"
+    tarjetas = {t["nombre"]: t for t in cfg["tarjetas"] if t.get("tipo") == "credito" and t.get("corte")}
+    for ruta in sorted(carpeta.glob("*.json")) if carpeta.exists() else []:
+        try:
+            c = json.loads(ruta.read_text(encoding="utf-8"))
+            t = tarjetas.get(c.get("tarjeta"))
+            nominal = corte_nominal(date.fromisoformat(c["corte"]), t["corte"]) if t else None
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not nominal:
+            continue
+        del_pdf = {"pago_no_intereses": c.get("pago_no_intereses"), "minimo": c.get("pago_minimo"),
+                   "limite": (c.get("fecha_limite_pago") or "")[:10] or None}
+        del_pdf = {k: v for k, v in del_pdf.items() if v not in (None, "")}
+        if not del_pdf:
+            continue
+        clave = f"{t['nombre']}|{nominal.isoformat()}"
+        manual = estados.get(clave, {})
+        auto = [k for k in del_pdf if k not in manual]
+        if auto:
+            estados[clave] = {**{k: del_pdf[k] for k in auto}, **manual, "de_conciliacion": auto}
+    return estados
+
+
+def estado_pagos(cfg: dict, movs: list, pagos: dict, hoy: date) -> dict:
+    """Por tarjeta de crédito: el último estado de cuenta (ya cortó), cuánto pide, cuánto ya pagaste y cuánto falta.
+    El monto es el del estado de cuenta si lo capturaste; si no, lo que suma la app para ese corte."""
+    inicio = date.fromisoformat(cfg["inicio"])
+    salida = {}
+    for t in cfg["tarjetas"]:
+        if t.get("tipo") != "credito" or not t.get("corte"):
+            continue
+        prox = corte_del_ciclo(hoy, t["corte"])
+        a, m = sumar_meses(prox.year, prox.month, -1)
+        ult = dia_seguro(a, m, t["corte"])
+        a, m = sumar_meses(ult.year, ult.month, -1)
+        incompleto = dia_seguro(a, m, t["corte"]) < inicio
+        clave = f"{t['nombre']}|{ult.isoformat()}"
+        estimado = round(sum(mv.monto for mv in movs if mv.tarjeta == t["nombre"] and mv.corte == ult.isoformat()), 2)
+        real = pagos["estados"].get(clave) or {}
+        monto = float(real["pago_no_intereses"]) if real.get("pago_no_intereses") not in (None, "") else estimado
+        minimo = float(real["minimo"]) if real.get("minimo") not in (None, "") else None
+        pagado = round(sum(float(p["monto"]) for p in pagos["pagos"]
+                           if p.get("tarjeta") == t["nombre"] and p.get("corte") == ult.isoformat()), 2)
+        falta = round(max(monto - pagado, 0), 2)
+        if monto <= 0.005 and pagado <= 0.005:
+            estado = "sin_cargos"
+        elif falta <= 0.005:
+            estado = "pagada"
+        elif pagado > 0:
+            estado = "parcial"
+        else:
+            estado = "pendiente"
+        salida[t["nombre"]] = {
+            "corte": ult.isoformat(),
+            "limite": real.get("limite") or (ult + timedelta(days=t.get("dias_para_pagar") or 20)).isoformat(),
+            "monto": round(monto, 2), "estimado": estimado, "del_estado": real.get("pago_no_intereses") not in (None, ""),
+            "minimo": minimo, "pagado": pagado, "falta": falta, "estado": estado,
+            "cubre_minimo": None if minimo is None else pagado + 0.005 >= minimo,
+            "incompleto": incompleto and real.get("pago_no_intereses") in (None, ""),
+        }
+    return salida
 
 
 def carpeta_icloud(cfg: dict) -> Path:
@@ -538,6 +625,8 @@ def calcular(escribir_archivos_iphone: bool = True) -> dict:
     if MSI_INICIALES.exists():
         with open(MSI_INICIALES, encoding="utf-8-sig") as f:
             msi_iniciales = list(csv.DictReader(f))
+    pagos = cargar_pagos()
+    pagos["estados"] = estados_con_conciliacion(cfg, pagos)
     descripciones: dict[str, list[str]] = {}
     for c in cfg["categorias"]:
         ruta = carpeta / "desc" / f"{c['id']}.txt"
@@ -556,6 +645,8 @@ def calcular(escribir_archivos_iphone: bool = True) -> dict:
         "periodos": periodos,
         "avisos": errores + avisos,
         "descripciones": descripciones,
+        "pagos": pagos,
+        "pagos_tarjetas": estado_pagos(cfg, movs, pagos, hoy),
     }
 
 
