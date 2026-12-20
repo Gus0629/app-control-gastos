@@ -6,6 +6,9 @@ meses sin intereses y un **agente** (Claude Code) que concilia estados de cuenta
 
 Todo corre en tu computadora: no hay servidor en la nube, base de datos ni API de pago.
 
+**¿Ya la tienes instalada? Lee la [Guía de uso](GUIA.md)**: cómo abrirla, qué hace cada pestaña y tu rutina
+(capturar, conciliar estados de cuenta y registrar pagos).
+
 ## Qué hace
 - **Atajo "Gasto" (iPhone):** tarjeta, monto, categoría, descripción (sugiere las que ya usaste) y meses.
   Al guardar te dice cuánto te queda del periodo.

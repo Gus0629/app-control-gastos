@@ -87,6 +87,9 @@ Para registrar un gasto, toca el atajo: te pregunta tarjeta, monto, categoría y
 - **Cerrar:** cierra la pestaña. La app se apaga sola a los pocos minutos (o usa **⚙️ Ajustes › Cerrar la app ahora**).
 - **Tus datos** se guardan en **Documentos › Control de Gastos** y tus gastos del iPhone en **iCloud Drive › Gastos**.
 
+Para aprender a usar cada pestaña (tarjetas, pagos, meses sin intereses, conciliación…), lee la
+**[Guía de uso](GUIA.md)**.
+
 ## Funciones con Claude (opcional)
 La conciliación de estados de cuenta, las recomendaciones y las preguntas sobre tus gastos usan **Claude**, un
 asistente de inteligencia artificial. Necesitas un plan de pago de Claude y **[Claude Code](https://claude.com/claude-code)**
