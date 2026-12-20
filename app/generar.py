@@ -95,6 +95,7 @@ class Movimiento:
     periodo: str = ""
     corte: str = ""        # corte del ciclo de la tarjeta (ISO) o ""
     origen: str = ""       # g:<línea de gastos.csv> | m:<fila de msi_iniciales> | f:<índice del fijo>
+    aparte: bool = False   # tarjeta fuera del presupuesto (p. ej. vales): se registra pero no cuenta contra el presupuesto
 
 
 @dataclass
@@ -326,6 +327,17 @@ def construir(cfg: dict, gastos: list[dict], hoy: date):
         desfase = int(t.get("dias_desfase_corte", cfg.get("dias_desfase_corte", 1))) if con_desfase else 0
         return corte_del_ciclo(d, t["corte"], desfase)
 
+    def corte_anterior_de(tarjeta: str, d: date) -> date | None:
+        """Último corte de la tarjeta en o antes de la fecha."""
+        t = tarjetas.get(tarjeta)
+        if not t or t.get("tipo") != "credito" or not t.get("corte"):
+            return None
+        c = dia_seguro(d.year, d.month, t["corte"])
+        if c > d:
+            a, m = sumar_meses(d.year, d.month, -1)
+            c = dia_seguro(a, m, t["corte"])
+        return c
+
     # Gastos capturados desde el iPhone
     for g in gastos:
         if g["tarjeta"] not in tarjetas:
@@ -393,12 +405,19 @@ def construir(cfg: dict, gastos: list[dict], hoy: date):
             a, m = sumar_meses(a, m, 1)
 
     # Asignar periodo y ciclo; descartar lo anterior al inicio o posterior al horizonte
+    cat_intereses = {c["nombre"] for c in cfg["categorias"] if c.get("id") == "intereses"}
     finales = []
     for mv in movs:
         if mv.fecha < inicio or mv.fecha > horizonte:
             continue
         mv.periodo = inicio_periodo(mv.fecha, dia_ini).isoformat()
-        c = corte_de(mv.tarjeta, mv.fecha, con_desfase=mv.tipo != "msi")
+        mv.aparte = bool(tarjetas.get(mv.tarjeta, {}).get("fuera_presupuesto"))
+        if mv.categoria in cat_intereses and mv.tipo == "gasto":
+            # Los intereses del banco se cobran al corte y ya vienen en ese estado de cuenta: van al corte
+            # anterior (o igual) a su fecha, aunque para el presupuesto cuenten en el periodo en que se pagan.
+            c = corte_anterior_de(mv.tarjeta, mv.fecha)
+        else:
+            c = corte_de(mv.tarjeta, mv.fecha, con_desfase=mv.tipo != "msi")
         mv.corte = c.isoformat() if c else ""
         finales.append(mv)
     finales.sort(key=lambda x: (x.fecha, x.tarjeta, x.descripcion))
@@ -507,7 +526,7 @@ def escribir_excel(cfg, movs: list[Movimiento], msi: list[dict], periodos: list[
     for p in periodos:
         if p["estado"] == "futuro" and p != next((x for x in periodos if x["estado"] == "futuro"), None):
             continue
-        dentro = [m for m in movs if m.periodo == p["id"]]
+        dentro = [m for m in movs if m.periodo == p["id"] and not m.aparte]
         total = sum(m.monto for m in dentro)
         ws.cell(fila, 1, f"Periodo {p['etiqueta']}" + ("  (en curso)" if p["estado"] == "actual" else
                                                        "  (proyección)" if p["estado"] == "futuro" else "")).font = Font(bold=True, size=13)
@@ -668,7 +687,7 @@ def main():
     escribir_web(cfg, movs, msi, periodos, avisos, hoy, SALIDA / "index.html")
 
     actual = next(p for p in periodos if p["estado"] == "actual")
-    total = sum(m.monto for m in movs if m.periodo == actual["id"])
+    total = sum(m.monto for m in movs if m.periodo == actual["id"] and not m.aparte)
     print(f"Carpeta del iPhone: {carpeta}")
     print(f"Gastos capturados: {len(gastos)} · movimientos calculados: {len(movs)}")
     print(f"Periodo actual {actual['etiqueta']}: ${total:,.2f} de ${cfg['presupuesto_periodo']:,.2f}")

@@ -13,6 +13,16 @@ python app/agente_datos.py resumen
 ```
 Trae presupuesto, cada periodo (15 al 14) con totales por tipo y categoría, gastos fijos, meses sin
 intereses (mensualidad, saldo, cuándo terminan), descripciones con más gasto y resultados de conciliación.
+También trae lo más reciente sobre tarjetas, que manda sobre cualquier cálculo tuyo:
+- `estado_tarjetas`: por tarjeta, el último estado de cuenta (monto real si viene del estado, lo **ya pagado**,
+  lo que **falta**, el mínimo y la fecha límite real) y lo que lleva el ciclo en curso. Una tarjeta con
+  `situacion` "pagada" o "sin_cargos" no necesita pago: no recomiendes pagarla. Si es "parcial", habla de lo
+  que falta, no del monto total.
+- `pagos_registrados`: los pagos que el usuario ya hizo a sus tarjetas (no son gastos).
+- `saldos_debito`: saldo de vales o cuentas de débito con su recarga mensual.
+- Cada periodo trae `fuera_del_presupuesto`: lo gastado con tarjetas que no cuentan contra el presupuesto
+  (p. ej. vales de despensa). No lo sumes al presupuesto ni lo trates como ingreso.
+- `nota` incluye las notas del usuario (su contexto y su plan); respétalas.
 Si existe `data/agente/recomendaciones.json`, léelo para no repetir lo mismo y para ver si siguió consejos previos.
 
 ## 2. Analizar
@@ -22,8 +32,9 @@ Piensa como un asesor de presupuesto personal, concreto y con números del usuar
   (qué compras a meses terminan y cuánto liberan).
 - Categorías que crecen o se salen de lo normal; gastos hormiga (muchas compras chicas repetidas).
 - Riesgo de meses sin intereses: cuántas compras activas, si conviene no abrir nuevas hasta que bajen.
-- Tarjetas: fechas límite próximas, pagar el total para no generar intereses, intereses o comisiones detectados
-  en la conciliación, cargos que faltan por capturar.
+- Tarjetas: usa `estado_tarjetas` para fechas límite y montos (no los recalcules con el día de corte);
+  lo que falta pagar para no generar intereses, intereses o comisiones detectados en la conciliación, cargos
+  que faltan por capturar.
 - Gastos fijos "por confirmar" (estimados) que conviene confirmar; suscripciones que podría revisar.
 
 Límites: habla de presupuesto, hábitos de gasto, deudas de tarjeta y orden. No des asesoría de inversión

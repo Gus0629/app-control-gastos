@@ -33,7 +33,7 @@ def calcular_estado(d: dict | None = None) -> dict:
     cfg, hoy = d["config"], date.fromisoformat(d["hoy"])
     pres = cfg["presupuesto_periodo"]
     actual = next(p for p in d["periodos"] if p["estado"] == "actual")
-    movs = [m for m in d["movimientos"] if m["periodo"] == actual["id"]]
+    movs = [m for m in d["movimientos"] if m["periodo"] == actual["id"] and not m.get("aparte")]
     total = sum(m["monto"] for m in movs)
     fin = date.fromisoformat(actual["fin"])
     dias = (fin - hoy).days + 1
@@ -82,7 +82,8 @@ def datos_para_comentario(d: dict, est: dict) -> dict:
     return {
         **{k: est[k] for k in ("periodo", "presupuesto", "comprometido", "ya_cargado", "restante", "dias_restantes", "por_dia")},
         "nota": ("comprometido incluye fijos y mensualidades del periodo aunque aún no se cobren. "
-                 "El presupuesto incluye los gastos fijos. " + d["config"].get("notas_agente", "")).strip(),
+                 "El presupuesto incluye los gastos fijos y las mensualidades; lo pagado con vales u otras tarjetas "
+                 "'fuera del presupuesto' no cuenta. Los pagos a tarjetas no son gastos. " + d["config"].get("notas_agente", "")).strip(),
         "hoy": [{"descripcion": m["descripcion"], "categoria": m["categoria"], "monto": m["monto"], "tipo": m["tipo"]} for m in hoy_movs],
         "ultimos_7_dias_total": round(sum(m["monto"] for m in semana), 2),
         "gasto_variable_periodo_por_categoria": variables_por_cat(actual, None),

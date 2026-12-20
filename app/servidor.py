@@ -385,6 +385,7 @@ def tarjeta_limpia(t: dict) -> dict:
             raise ErrorUsuario(f"{nombre}: días para pagar no válidos")
         nueva["dias_para_pagar"] = max(1, min(60, dias))
     nueva["activa"] = bool(t.get("activa", True))
+    nueva["fuera_presupuesto"] = bool(t.get("fuera_presupuesto", False))
     return nueva
 
 
@@ -632,7 +633,8 @@ CHAT_SISTEMA = (
     "Eres el asistente de finanzas personales del usuario dentro de su sitio de Control de Gastos. Respondes en "
     "español de México, breve y concreto, con sus números. Para conocer sus datos corre "
     f"`{CMD_DATOS} resumen` (presupuesto, periodos de pago, categorías, gastos fijos, meses sin "
-    "intereses, conciliaciones) y si hace falta lee config.json, data/msi_iniciales.csv o data/agente/*. "
+    "intereses, conciliaciones, estado de cada tarjeta con lo ya pagado y lo que falta, saldos de vales) y si "
+    "hace falta lee config.json, data/msi_iniciales.csv, data/pagos.json o data/agente/*. "
     "No modificas archivos: si te pide cambiar algo, dile en qué pestaña del sitio hacerlo. Hablas de presupuesto, "
     "hábitos, deudas de tarjeta y meses sin intereses; no das asesoría de inversión. No inventes datos. "
     "Usa formato simple: párrafos cortos, listas con guiones y **negritas**; sin tablas ni encabezados."

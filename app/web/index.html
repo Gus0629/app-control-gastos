@@ -475,10 +475,10 @@
           <button class="btn mini" id="a-agregar-tar">＋ Agregar tarjeta</button>
           <button class="btn pri mini" id="a-guardar-tar">Guardar tarjetas</button></div>
         <div class="scroll"><table>
-          <thead><tr><th style="min-width:150px">Nombre</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th>Activa</th><th></th></tr></thead>
+          <thead><tr><th style="min-width:150px">Nombre</th><th>Tipo</th><th>Día de corte</th><th>Días para pagar</th><th>Activa</th><th title="Sus gastos se registran pero no cuentan contra el presupuesto (p. ej. vales)">Fuera del presupuesto</th><th></th></tr></thead>
           <tbody id="a-tarjetas"></tbody>
         </table></div>
-        <p class="muted">Si le cambias el nombre a una tarjeta, también cambia en tus gastos, fijos y meses. Una tarjeta inactiva deja de salir en el Atajo del iPhone, pero sus movimientos se conservan; solo se puede borrar una tarjeta sin movimientos.</p>
+        <p class="muted">Si le cambias el nombre a una tarjeta, también cambia en tus gastos, fijos y meses. Una tarjeta inactiva deja de salir en el Atajo del iPhone, pero sus movimientos se conservan; solo se puede borrar una tarjeta sin movimientos. "Fuera del presupuesto" sirve para tarjetas como los vales de despensa: sus gastos se registran y se ven en Movimientos, pero no cuentan contra tu presupuesto.</p>
       </div>
       <div class="card">
         <div class="filtros"><h2 style="margin:0; flex:1">Categorías</h2>
@@ -736,6 +736,8 @@ function llenarSelects() {
 }
 
 const movsPeriodo = () => D.movimientos.filter(m => m.periodo === P.id);
+// lo que cuenta contra el presupuesto (sin tarjetas marcadas "fuera del presupuesto", como los vales)
+const enPresupuesto = m => !m.aparte;
 
 // ------------------------------------------------------------ navegación
 const TITULOS = { resumen: "Resumen", movimientos: "Movimientos", tarjetas: "Tarjetas", msi: "Meses sin intereses",
@@ -812,7 +814,8 @@ function infoTarjeta(t) {
 
 // ------------------------------------------------------------ RESUMEN
 function pResumen() {
-  const movs = movsPeriodo(), pres = cfg.presupuesto_periodo;
+  const todos = movsPeriodo(), movs = todos.filter(enPresupuesto), pres = cfg.presupuesto_periodo;
+  const aparte = todos.filter(m => m.aparte);
   const total = sumar(movs), hecho = sumar(movs.filter(m => !m.programado)), porVenir = total - hecho;
   const resta = pres - total;
   const porTipo = k => sumar(movs.filter(m => m.tipo === k));
@@ -876,7 +879,8 @@ function pResumen() {
   if (total > pres) html += `<div class="marca-pres" style="left:${pres / escala * 100}%" data-tip="Presupuesto ${mx(pres)}"></div>`;
   $("pres-barra").innerHTML = html;
   $("pres-leyenda").innerHTML = ["gasto", "fijo", "msi"].map(k => `<span><i style="background:${TIPOS[k].c}"></i>${TIPOS[k].n} ${mx0(porTipo(k))}</span>`).join("")
-    + `<span><i style="background:var(--track)"></i>Libre ${mx0(Math.max(0, resta))}</span><span>Rayado = programado, aún no se carga</span>`;
+    + `<span><i style="background:var(--track)"></i>Libre ${mx0(Math.max(0, resta))}</span><span>Rayado = programado, aún no se carga</span>`
+    + (aparte.length ? `<span>Aparte, fuera del presupuesto: ${[...new Set(aparte.map(m => m.tarjeta))].map(esc).join(", ")} ${mx0(sumar(aparte))}</span>` : "");
 
   // categorías
   const porCat = {};
@@ -942,6 +946,7 @@ function etiquetas(m) {
   if (m.tipo === "fijo") s += `<span class="tag">fijo</span>`;
   if (m.programado) s += `<span class="tag prog">programado</span>`;
   if (m.por_confirmar) s += `<span class="tag conf">por confirmar</span>`;
+  if (m.aparte) s += `<span class="tag prog" title="Esta tarjeta no cuenta contra el presupuesto">fuera del presupuesto</span>`;
   return s;
 }
 function accion(m) {
@@ -1269,14 +1274,14 @@ $("fx-guardar").onclick = async () => {
 // ------------------------------------------------------------ HISTORIAL
 function pHistorial() {
   const filas = D.periodos.map(p => {
-    const ms = D.movimientos.filter(m => m.periodo === p.id), v = {};
+    const ms = D.movimientos.filter(m => m.periodo === p.id && enPresupuesto(m)), v = {};
     for (const k of ["gasto", "fijo", "msi"]) v[k] = sumar(ms.filter(m => m.tipo === k));
     return { etq: etqCorta(p), valores: v, futuro: p.estado === "futuro" };
   });
   columnas($("h-chart"), filas, ["gasto", "fijo", "msi"].map(k => ({ k, n: TIPOS[k].n, c: TIPOS[k].c })), cfg.presupuesto_periodo);
 
   const cats = cfg.categorias.map(c => c.nombre);
-  const tot = (p, c) => sumar(D.movimientos.filter(m => m.periodo === p.id && (!c || m.categoria === c)));
+  const tot = (p, c) => sumar(D.movimientos.filter(m => m.periodo === p.id && enPresupuesto(m) && (!c || m.categoria === c)));
   const usadas = cats.filter(c => D.periodos.some(p => tot(p, c) > 0));
   $("h-tabla").innerHTML = `<thead><tr><th>Categoría</th>${D.periodos.map(p => `<th class="num">${etqCorta(p)}${p.estado === "futuro" ? "*" : ""}</th>`).join("")}</tr></thead><tbody>`
     + usadas.map(c => `<tr><td>${esc(c)}</td>${D.periodos.map(p => { const v = tot(p, c); return `<td class="num${p.estado === "futuro" ? " muted" : ""}">${v ? mx0(v) : "—"}</td>`; }).join("")}</tr>`).join("")
@@ -1405,15 +1410,16 @@ function pRecomendaciones() {
 function alertas() {
   const out = [], pres = cfg.presupuesto_periodo;
   const actual = D.periodos.find(p => p.estado === "actual");
-  const movs = D.movimientos.filter(m => m.periodo === actual.id), total = sumar(movs);
+  const movs = D.movimientos.filter(m => m.periodo === actual.id && enPresupuesto(m)), total = sumar(movs);
   const comprometido = sumar(movs.filter(m => m.tipo !== "gasto"));
   const diasRest = dias(D.hoy, actual.fin) + 1;
   if (total > pres) out.push({ icono: "🔴", txt: `Este periodo vas <b>${mx0(total - pres)}</b> arriba del presupuesto (${mx0(total)} de ${mx0(pres)}).` });
   else out.push({ icono: "🟢", txt: `Te quedan <b>${mx0(pres - total)}</b> para ${diasRest} días: unos <b>${mx0((pres - total) / diasRest)}</b> al día.` });
   if (comprometido / pres > .7) out.push({ icono: "🟠", txt: `Fijos y mensualidades ya ocupan el <b>${Math.round(comprometido / pres * 100)}%</b> del presupuesto antes de cualquier gasto del día a día.` });
   const futuros = D.periodos.filter(p => p.estado === "futuro");
-  const apretado = futuros.find(p => sumar(D.movimientos.filter(m => m.periodo === p.id)) > pres * .9);
-  if (apretado) out.push({ icono: "🟠", txt: `El periodo <b>${esc(apretado.etiqueta)}</b> ya trae ${mx0(sumar(D.movimientos.filter(m => m.periodo === apretado.id)))} comprometidos solo en fijos y meses.` });
+  const compro = p => sumar(D.movimientos.filter(m => m.periodo === p.id && enPresupuesto(m)));
+  const apretado = futuros.find(p => compro(p) > pres * .9);
+  if (apretado) out.push({ icono: "🟠", txt: `El periodo <b>${esc(apretado.etiqueta)}</b> ya trae ${mx0(compro(apretado))} comprometidos solo en fijos y meses.` });
   // MSI que terminan pronto
   const en90 = sumarDias(D.hoy, 90);
   const terminan = D.msi.filter(c => c.ultimo_pago <= en90);
@@ -1422,7 +1428,7 @@ function alertas() {
   // categorías que crecieron vs. periodo anterior
   const idx = D.periodos.indexOf(actual), prev = D.periodos[idx - 1];
   if (prev) {
-    const porCat = id => { const o = {}; for (const m of D.movimientos.filter(m => m.periodo === id && m.tipo === "gasto")) o[m.categoria] = (o[m.categoria] || 0) + m.monto; return o; };
+    const porCat = id => { const o = {}; for (const m of D.movimientos.filter(m => m.periodo === id && m.tipo === "gasto" && enPresupuesto(m))) o[m.categoria] = (o[m.categoria] || 0) + m.monto; return o; };
     const a = porCat(actual.id), b = porCat(prev.id);
     for (const [c, v] of Object.entries(a)) if (b[c] && v > b[c] * 1.3 && v - b[c] > 300)
       out.push({ icono: "🟠", txt: `<b>${esc(c)}</b> va en ${mx0(v)}, ${Math.round((v / b[c] - 1) * 100)}% más que el periodo pasado (${mx0(b[c])}).` });
@@ -1554,7 +1560,8 @@ function tablaTarjetas(cont, lista, conActiva, alCambiar) {
       <td><select data-ti="${i}" data-k="tipo"><option value="credito"${cred ? " selected" : ""}>Crédito</option><option value="debito"${cred ? "" : " selected"}>Débito o efectivo</option></select></td>
       <td>${cred ? `<input type="number" min="1" max="31" data-ti="${i}" data-k="corte" value="${t.corte || ""}" style="width:70px" placeholder="1–31">` : "—"}</td>
       <td>${cred ? `<input type="number" min="1" max="60" data-ti="${i}" data-k="dias_para_pagar" value="${t.dias_para_pagar || 20}" style="width:70px">` : "—"}</td>
-      ${conActiva ? `<td style="text-align:center"><input type="checkbox" data-ti="${i}" data-k="activa" ${t.activa !== false ? "checked" : ""}></td>` : ""}
+      ${conActiva ? `<td style="text-align:center"><input type="checkbox" data-ti="${i}" data-k="activa" ${t.activa !== false ? "checked" : ""}></td>
+      <td style="text-align:center"><input type="checkbox" data-ti="${i}" data-k="fuera_presupuesto" ${t.fuera_presupuesto ? "checked" : ""}></td>` : ""}
       <td><button class="icono" data-quitar-t="${i}" title="Quitar">🗑</button></td></tr>`;
   }).join("") || `<tr><td colspan="6" class="vacio">Sin tarjetas.</td></tr>`;
   cont.querySelectorAll("[data-ti]").forEach(el => el.oninput = () => {

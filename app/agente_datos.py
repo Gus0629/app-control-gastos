@@ -10,6 +10,7 @@ import hashlib
 import json
 import sys
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,7 +56,8 @@ def resumen() -> dict:
     pres = cfg["presupuesto_periodo"]
     periodos = []
     for p in d["periodos"]:
-        ms = [m for m in d["movimientos"] if m["periodo"] == p["id"]]
+        ms = [m for m in d["movimientos"] if m["periodo"] == p["id"] and not m.get("aparte")]
+        aparte = round(sum(m["monto"] for m in d["movimientos"] if m["periodo"] == p["id"] and m.get("aparte")), 2)
         por_tipo, por_cat = defaultdict(float), defaultdict(float)
         for m in ms:
             por_tipo[m["tipo"]] += m["monto"]
@@ -64,6 +66,7 @@ def resumen() -> dict:
         periodos.append({
             "periodo": p["etiqueta"], "estado": p["estado"], "total": round(total, 2),
             "vs_presupuesto": round(pres - total, 2),
+            "fuera_del_presupuesto": aparte,
             "por_tipo": {k: round(v, 2) for k, v in por_tipo.items()},
             "por_categoria": {k: round(v, 2) for k, v in sorted(por_cat.items(), key=lambda x: -x[1])},
         })
@@ -83,7 +86,9 @@ def resumen() -> dict:
         "hoy": d["hoy"],
         "presupuesto_periodo": pres,
         "nota": (f"Periodo = del día {cfg.get('dia_inicio_periodo', 15)} al día anterior del mes siguiente (día de pago). "
-                 "El presupuesto incluye los gastos fijos. "
+                 "El presupuesto incluye los gastos fijos y las mensualidades; no incluye lo pagado con tarjetas "
+                 "'fuera del presupuesto' (p. ej. vales), que se reporta aparte. "
+                 "Los pagos a tarjetas no son gastos: ver estado_tarjetas (lo pagado y lo que falta de cada estado de cuenta). "
                  "Los periodos 'futuro' solo tienen fijos y mensualidades programadas. "
                  + cfg.get("notas_agente", "")).strip(),
         "periodos": periodos,
@@ -98,8 +103,71 @@ def resumen() -> dict:
         "top_descripciones": sorted(({"descripcion": k, **{a: round(b, 2) for a, b in v.items()}} for k, v in desc.items()),
                                     key=lambda x: -x["monto"])[:15],
         "conciliaciones": concs,
+        "estado_tarjetas": estado_tarjetas(d),
+        "saldos_debito": saldos_debito(d),
+        "pagos_registrados": d.get("pagos", {}).get("pagos", []),
         "avisos": d["avisos"],
     }
+
+
+def estado_tarjetas(d: dict) -> list[dict]:
+    """Por tarjeta de crédito: último estado de cuenta (monto real si se capturó o se leyó del PDF), lo ya pagado,
+    lo que falta y la fecha límite; y lo que lleva el ciclo en curso."""
+    hoy = date.fromisoformat(d["hoy"])
+    salida = []
+    for t in d["config"]["tarjetas"]:
+        if t.get("tipo") != "credito" or not t.get("corte") or not t.get("activa", True):
+            continue
+        pg = d.get("pagos_tarjetas", {}).get(t["nombre"])
+        if not pg:
+            continue
+        prox = G.corte_del_ciclo(hoy, t["corte"]).isoformat()
+        en_curso = [m for m in d["movimientos"] if m["tarjeta"] == t["nombre"] and m["corte"] == prox]
+        adelantado = sum(float(p["monto"]) for p in d.get("pagos", {}).get("pagos", [])
+                         if p.get("tarjeta") == t["nombre"] and p.get("corte") == prox)
+        salida.append({
+            "tarjeta": t["nombre"],
+            "ultimo_estado": {
+                "corte": pg["corte"], "fecha_limite": pg["limite"], "monto": pg["monto"],
+                "fuente_monto": "estado de cuenta" if pg["del_estado"] else "suma de lo registrado (sin saldos previos ni intereses)",
+                "pago_minimo": pg["minimo"], "pagado": pg["pagado"], "falta": pg["falta"], "situacion": pg["estado"],
+                "minimo_cubierto": pg["cubre_minimo"],
+            },
+            "ciclo_en_curso": {
+                "corta": prox,
+                "ya_cargado": round(sum(m["monto"] for m in en_curso if not m["programado"]), 2),
+                "programado": round(sum(m["monto"] for m in en_curso if m["programado"]), 2),
+                "pagado_por_adelantado": round(adelantado, 2),
+            },
+        })
+    return salida
+
+
+def saldos_debito(d: dict) -> list[dict]:
+    """Saldo de cuentas de débito o vales que tienen saldo y recarga configurados."""
+    hoy = date.fromisoformat(d["hoy"])
+    salida = []
+    for t in d["config"]["tarjetas"]:
+        sal = t.get("saldo") or {}
+        if t.get("tipo") != "debito" or not sal.get("fecha"):
+            continue
+        desde = date.fromisoformat(sal["fecha"][:10])
+        saldo = float(sal.get("monto") or 0)
+        rec = t.get("recarga") or {}
+        if rec.get("monto") and rec.get("dia"):
+            a, m = desde.year, desde.month
+            while True:
+                f = G.dia_seguro(a, m, int(rec["dia"]))
+                if f > hoy:
+                    break
+                if f > desde:
+                    saldo += float(rec["monto"])
+                a, m = G.sumar_meses(a, m, 1)
+        saldo -= sum(m["monto"] for m in d["movimientos"] if m["tarjeta"] == t["nombre"] and not m["programado"]
+                     and desde < date.fromisoformat(m["fecha"][:10]) <= hoy)
+        salida.append({"tarjeta": t["nombre"], "saldo_hoy": round(saldo, 2), "recarga_mensual": rec or None,
+                       "fuera_del_presupuesto": bool(t.get("fuera_presupuesto"))})
+    return salida
 
 
 def main():
