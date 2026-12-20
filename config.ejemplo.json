@@ -2,6 +2,7 @@
   "presupuesto_periodo": 20000,
   "inicio": "2026-01-15",
   "dia_inicio_periodo": 15,
+  "dias_desfase_corte": 1,
   "carpeta_icloud": "",
 
   "tarjetas": [
@@ -30,6 +31,7 @@
     {"nombre": "📄 Trámites",          "id": "tramites"},
     {"nombre": "🏦 Deudas",            "id": "deudas"},
     {"nombre": "📈 Intereses",         "id": "intereses"},
+    {"nombre": "🎓 Educación",         "id": "educacion"},
     {"nombre": "📆 Gasto Anual",       "id": "anual"}
   ],
 

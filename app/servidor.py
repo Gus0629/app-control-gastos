@@ -208,6 +208,14 @@ def guardar_ajustes(d: dict):
         if dia > 28:
             raise ErrorUsuario("El día de pago debe estar entre 1 y 28 (no todos los meses tienen 29, 30 o 31)")
         cfg["dia_inicio_periodo"] = dia
+    if "dias_desfase_corte" in d:
+        try:
+            desfase = int(str(d["dias_desfase_corte"]).strip() or 0)
+        except ValueError:
+            raise ErrorUsuario("Días antes del corte: número no válido")
+        if not 0 <= desfase <= 5:
+            raise ErrorUsuario("Días antes del corte: debe estar entre 0 y 5")
+        cfg["dias_desfase_corte"] = desfase
     if "inicio" in d:
         try:
             cfg["inicio"] = datetime.fromisoformat(str(d["inicio"])[:10]).date().isoformat()

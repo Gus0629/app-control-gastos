@@ -456,6 +456,9 @@
             <div class="campo"><label>Tus registros empiezan el</label><input id="a-inicio" type="date"></div>
           </div>
           <p class="muted" id="a-periodo-txt" style="margin-top:0"></p>
+          <div class="campo"><label>Días antes del corte que ya pasan al siguiente estado</label>
+            <input id="a-desfase" type="number" min="0" max="5" style="width:90px"></div>
+          <p class="muted" style="margin-top:0">Lo que se cobra en esos días (o el mismo día del corte) suele aplicarse después y sale en el estado siguiente. Con 1 y corte el 12, lo del 11 y el 12 va al siguiente. Las mensualidades de meses sin intereses no cambian.</p>
           <button class="btn pri" id="a-guardar-pres">Guardar</button>
         </div>
         <div class="card">
@@ -739,11 +742,32 @@ function corteDe(fechaIso, dia) {
 function corteAnterior(corte, dia) { const d = aFecha(corte); d.setDate(1); d.setMonth(d.getMonth() - 1);
   return iso(new Date(d.getFullYear(), d.getMonth(), Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()), 12)); }
 
+// saldo de una cuenta de débito o vales: saldo conocido en una fecha + recargas mensuales − gastos posteriores
+function saldoDebito(t, movs) {
+  if (!t.saldo || !t.saldo.fecha) return {};
+  const desde = t.saldo.fecha.slice(0, 10), hoy = D.hoy;
+  let saldo = +t.saldo.monto || 0, proxRecarga = null;
+  const r = t.recarga && +t.recarga.monto && +t.recarga.dia ? t.recarga : null;
+  if (r) {
+    const d = aFecha(desde); d.setDate(1);
+    for (let i = 0; i < 240; i++) {
+      const ult = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      const fr = iso(new Date(d.getFullYear(), d.getMonth(), Math.min(+r.dia, ult), 12));
+      if (fr > hoy) { proxRecarga = fr; break; }
+      if (fr > desde) saldo += +r.monto;
+      d.setMonth(d.getMonth() + 1);
+    }
+  }
+  const usados = movs.filter(m => !m.programado && m.fecha.slice(0, 10) > desde && m.fecha.slice(0, 10) <= hoy);
+  saldo -= sumar(usados);
+  return { saldo, saldoDesde: desde, proxRecarga, recarga: r ? +r.monto : 0 };
+}
+
 function infoTarjeta(t) {
   const hoy = D.hoy;
   const movs = D.movimientos.filter(m => m.tarjeta === t.nombre);
   if (t.tipo !== "credito" || !t.corte) {
-    return { t, movs, debito: true, periodo: sumar(movs.filter(m => m.periodo === P.id)) };
+    return { t, movs, debito: true, periodo: sumar(movs.filter(m => m.periodo === P.id)), ...saldoDebito(t, movs) };
   }
   const proxCorte = corteDe(hoy, t.corte);                 // ciclo en curso (corta hoy o después)
   const ultCorte = corteAnterior(proxCorte, t.corte);      // ya cortó
@@ -969,7 +993,11 @@ function pTarjetas() {
     if (i.debito) return `<div class="card tarjeta-card" data-t="${esc(t.nombre)}" style="cursor:pointer">
       <h2>${esc(t.nombre)} <span class="tag">débito</span></h2>
       <div class="muted">En el periodo actual</div><div class="cifra">${mx(i.periodo)}</div>
-      <div class="linea"><span class="muted">Movimientos</span><span>${i.movs.filter(m => m.periodo === P.id).length}</span></div></div>`;
+      <div class="linea"><span class="muted">Movimientos</span><span>${i.movs.filter(m => m.periodo === P.id).length}</span></div>
+      ${i.saldo !== undefined ? `<h3>Saldo</h3>
+      <div class="linea"><b>Disponible hoy</b><b class="num">${mx(i.saldo)}</b></div>
+      ${i.proxRecarga ? `<div class="linea"><span class="muted">Próximo depósito (${f(i.proxRecarga)})</span><span class="num">+${mx(i.recarga)}</span></div>` : ""}
+      <div class="muted">Calculado desde el saldo del ${f(i.saldoDesde)} con lo que registras.</div>` : ""}</div>`;
     const vencido = i.limite < D.hoy;
     const parcial = i.ultCorte <= cfg.inicio || corteAnterior(i.ultCorte, t.corte) < cfg.inicio;
     return `<div class="card tarjeta-card" data-t="${esc(t.nombre)}" style="cursor:pointer">
@@ -1436,6 +1464,7 @@ function pAjustes() {
   $("a-pres").value = cfg.presupuesto_periodo;
   $("a-dia").value = dia;
   $("a-inicio").value = cfg.inicio;
+  $("a-desfase").value = cfg.dias_desfase_corte ?? 1;
   $("a-periodo-txt").textContent = `Cada periodo va ${dia === 1 ? "del 1 al último día del mes" : `del ${dia} al ${dia - 1} del mes siguiente`}. Lo anterior a la fecha de inicio no se cuenta.`;
   if (!tarjetasEdit) tarjetasEdit = cfg.tarjetas.map(t => ({ ...t, original: t.nombre, activa: t.activa !== false }));
   tablaTarjetas($("a-tarjetas"), tarjetasEdit, true, () => tarjetasSucias = true);
@@ -1475,7 +1504,7 @@ async function guardarAjuste(cuerpo, msg) {
   try { await api("/api/ajustes", cuerpo); toast(msg); await cargar(); }
   catch (e) { toast("Error: " + e.message); }
 }
-$("a-guardar-pres").onclick = () => guardarAjuste({ presupuesto_periodo: $("a-pres").value, dia_inicio_periodo: $("a-dia").value, inicio: $("a-inicio").value }, "Guardado");
+$("a-guardar-pres").onclick = () => guardarAjuste({ presupuesto_periodo: $("a-pres").value, dia_inicio_periodo: $("a-dia").value, inicio: $("a-inicio").value, dias_desfase_corte: $("a-desfase").value }, "Guardado");
 $("a-guardar-notas").onclick = () => guardarAjuste({ notas_agente: $("a-notas").value }, "Notas guardadas");
 $("a-guardar-carpeta").onclick = () => guardarAjuste({ carpeta_icloud: $("a-carpeta").value }, "Carpeta guardada");
 $("a-agregar-tar").onclick = () => {

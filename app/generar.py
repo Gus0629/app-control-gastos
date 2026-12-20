@@ -56,10 +56,13 @@ def fin_periodo(inicio: date, dia_inicio: int) -> date:
     return dia_seguro(a, m, dia_inicio) - timedelta(days=1)
 
 
-def corte_del_ciclo(d: date, dia_corte: int) -> date:
-    """Fecha de corte del estado de cuenta en el que cae un cargo hecho el día d."""
+def corte_del_ciclo(d: date, dia_corte: int, desfase: int = 0) -> date:
+    """Fecha de corte del estado de cuenta en el que cae un cargo hecho el día d.
+
+    desfase: días antes del corte en que un cargo ya no alcanza a aplicarse y sale en el
+    estado siguiente (p. ej. con corte el 12 y desfase 1, lo del 11 y el 12 pasa al siguiente)."""
     corte = dia_seguro(d.year, d.month, dia_corte)
-    if d <= corte:
+    if d < corte - timedelta(days=desfase) or (desfase == 0 and d == corte):
         return corte
     a, m = sumar_meses(d.year, d.month, 1)
     return dia_seguro(a, m, dia_corte)
@@ -228,11 +231,13 @@ def construir(cfg: dict, gastos: list[dict], hoy: date):
     a, m = sumar_meses(per_actual.year, per_actual.month, PERIODOS_FUTUROS)
     horizonte = fin_periodo(dia_seguro(a, m, dia_ini), dia_ini)
 
-    def corte_de(tarjeta: str, d: date) -> date | None:
+    def corte_de(tarjeta: str, d: date, con_desfase: bool = True) -> date | None:
+        """Corte en que sale un cargo; las mensualidades MSI (fechadas el día de corte) van sin desfase."""
         t = tarjetas.get(tarjeta)
         if not t or t.get("tipo") != "credito" or not t.get("corte"):
             return None
-        return corte_del_ciclo(d, t["corte"])
+        desfase = int(t.get("dias_desfase_corte", cfg.get("dias_desfase_corte", 1))) if con_desfase else 0
+        return corte_del_ciclo(d, t["corte"], desfase)
 
     # Gastos capturados desde el iPhone
     for g in gastos:
@@ -306,7 +311,7 @@ def construir(cfg: dict, gastos: list[dict], hoy: date):
         if mv.fecha < inicio or mv.fecha > horizonte:
             continue
         mv.periodo = inicio_periodo(mv.fecha, dia_ini).isoformat()
-        c = corte_de(mv.tarjeta, mv.fecha)
+        c = corte_de(mv.tarjeta, mv.fecha, con_desfase=mv.tipo != "msi")
         mv.corte = c.isoformat() if c else ""
         finales.append(mv)
     finales.sort(key=lambda x: (x.fecha, x.tarjeta, x.descripcion))
