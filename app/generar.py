@@ -243,6 +243,34 @@ def estado_pagos(cfg: dict, movs: list, pagos: dict, hoy: date) -> dict:
     return salida
 
 
+def cortes_pagados(cfg: dict, movs: list, pagos: dict) -> set[str]:
+    """Estados de cuenta ("tarjeta|corte") que ya pagaste completos, incluso por adelantado. El monto es el del
+    estado de cuenta si lo capturaste; si no, lo que suma la app para ese corte."""
+    credito = {t["nombre"] for t in cfg["tarjetas"] if t.get("tipo") == "credito"}
+    pagado: dict[str, float] = defaultdict(float)
+    for pg in pagos["pagos"]:
+        if pg.get("tarjeta") in credito and pg.get("corte"):
+            pagado[f"{pg['tarjeta']}|{pg['corte']}"] += float(pg["monto"])
+    salida = set()
+    for clave, total in pagado.items():
+        tarjeta, corte = clave.split("|", 1)
+        real = pagos["estados"].get(clave) or {}
+        if real.get("pago_no_intereses") not in (None, ""):
+            monto = float(real["pago_no_intereses"])
+        else:
+            monto = sum(mv.monto for mv in movs if mv.tarjeta == tarjeta and mv.corte == corte)
+        if monto > 0.005 and total + 0.005 >= monto:
+            salida.add(clave)
+    return salida
+
+
+def aplicar_pagos(movs: list, pagadas: set[str]) -> None:
+    """Lo que viene en un estado de cuenta ya pagado ya se cargó: deja de estar "programado"."""
+    for mv in movs:
+        if mv.programado and mv.corte and f"{mv.tarjeta}|{mv.corte}" in pagadas:
+            mv.programado = False
+
+
 def carpeta_icloud(cfg: dict) -> Path:
     """Carpeta compartida con el iPhone. Si no está iCloud, usa una carpeta local de prueba."""
     if os.environ.get("GASTOS_CARPETA"):  # para pruebas
@@ -438,10 +466,13 @@ def construir(cfg: dict, gastos: list[dict], hoy: date):
     return finales, compras_msi, periodos, avisos
 
 
-def resumen_compras_msi(compras: list[CompraMSI], hoy: date) -> list[dict]:
+def resumen_compras_msi(compras: list[CompraMSI], hoy: date, pagadas: set[str] | None = None) -> list[dict]:
+    """Compras a meses vigentes. Una mensualidad cuenta como pagada si ya pasó su corte o si viene en un estado
+    de cuenta que ya pagaste completo (aunque todavía no llegue la fecha)."""
+    pagadas = pagadas or set()
     salida = []
     for c in compras:
-        pagados = sum(1 for p in c.pagos if p <= hoy.isoformat())
+        pagados = sum(1 for p in c.pagos if p <= hoy.isoformat() or f"{c.tarjeta}|{p}" in pagadas)
         restantes = c.meses - pagados
         if restantes <= 0:
             continue
@@ -646,6 +677,8 @@ def calcular(escribir_archivos_iphone: bool = True) -> dict:
             msi_iniciales = list(csv.DictReader(f))
     pagos = cargar_pagos()
     pagos["estados"] = estados_con_conciliacion(cfg, pagos)
+    pagadas = cortes_pagados(cfg, movs, pagos)
+    aplicar_pagos(movs, pagadas)
     descripciones: dict[str, list[str]] = {}
     for c in cfg["categorias"]:
         ruta = carpeta / "desc" / f"{c['id']}.txt"
@@ -659,7 +692,7 @@ def calcular(escribir_archivos_iphone: bool = True) -> dict:
         "gastos": [{**{k: v for k, v in g.items() if k != "fecha"}, "fecha": g["fecha"].isoformat(),
                     "id": f"g:{g['linea']}"} for g in gastos],
         "movimientos": [{**asdict(m), "fecha": m.fecha.isoformat()} for m in movs],
-        "msi": resumen_compras_msi(compras, hoy),
+        "msi": resumen_compras_msi(compras, hoy, pagadas),
         "msi_iniciales": msi_iniciales,
         "periodos": periodos,
         "avisos": errores + avisos,
@@ -680,7 +713,11 @@ def main():
     gastos, errores = leer_gastos(carpeta / "gastos.csv")
     movs, compras, periodos, avisos = construir(cfg, gastos, hoy)
     avisos = errores + avisos
-    msi = resumen_compras_msi(compras, hoy)
+    pagos = cargar_pagos()
+    pagos["estados"] = estados_con_conciliacion(cfg, pagos)
+    pagadas = cortes_pagados(cfg, movs, pagos)
+    aplicar_pagos(movs, pagadas)
+    msi = resumen_compras_msi(compras, hoy, pagadas)
 
     escribir_catalogo(cfg, carpeta, gastos, movs)
     escribir_excel(cfg, movs, msi, periodos, SALIDA / "Reporte Gastos.xlsx")

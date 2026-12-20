@@ -1188,8 +1188,9 @@ function pMSI() {
     const a = new Date(ini.getFullYear(), ini.getMonth() + k, ini.getDate(), 12);
     const b = new Date(ini.getFullYear(), ini.getMonth() + k + 1, ini.getDate() - 1, 12);
     const ai = iso(a), bi = iso(b);
-    let v = 0;
-    for (const c of D.msi) {
+    // el periodo actual sale de los movimientos: incluye mensualidades que ya liquidaste aunque la compra ya no esté vigente
+    let v = k === 0 ? sumar(msiPer) : 0;
+    if (k > 0) for (const c of D.msi) {
       const pagos = pagosDe(c);
       v += pagos.filter(p => p >= ai && p <= bi).length * c.mensualidad;
     }
