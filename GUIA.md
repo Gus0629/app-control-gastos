@@ -5,7 +5,7 @@ pestaña y qué hacer cada día, cada quincena y cuando llegan tus estados de cu
 
 ¿Aún no la instalas? Empieza por **[INSTALAR.md](INSTALAR.md)** (app para Windows o Mac) o por el
 [README](README.md#modo-proyecto-desarrollo) (modo proyecto, con Python). Para el iPhone: **[ATAJO.md](ATAJO.md)** y
-**[ALERTAS.md](ALERTAS.md)**.
+**[ATAJO.md › Notificaciones](ATAJO.md#notificaciones-en-el-iphone)**.
 
 ---
 
@@ -55,7 +55,7 @@ En las tablas, lo **rayado o en gris** es lo **programado**: fijos y mensualidad
 - **Después de actualizar el código** (por ejemplo, tras un `git pull` o un cambio que hizo Claude), cierra la
   ventana y vuelve a abrir `abrir_sitio.bat`: la versión que ya estaba abierta no ve los cambios.
 - Si dice que **el puerto está en uso**, el sitio ya está abierto: entra a `http://localhost:8765`.
-- `actualizar.bat` recalcula sin servidor y abre un reporte de solo lectura (`reporte/index.html`) y el Excel.
+- `actualizar.bat` recalcula sin abrir el sitio y abre el Excel del reporte (`reporte/Reporte Gastos.xlsx`).
 
 ### Dentro del sitio
 - **↻** (arriba a la derecha) vuelve a leer lo que llegó del iPhone. El sitio también se actualiza solo.
@@ -216,7 +216,7 @@ en marzo?"). Solo lee tus datos; no cambia nada. Cada respuesta tarda unos 20–
 
 ## 6. Notificaciones en el iPhone
 
-Con las tareas programadas y las automatizaciones de [ALERTAS.md](ALERTAS.md), el iPhone te avisa:
+Con las tareas programadas y las automatizaciones de [ATAJO.md › Notificaciones](ATAJO.md#notificaciones-en-el-iphone), el iPhone te avisa:
 - **📄 Estados de cuenta por subir**: una tarjeta ya cortó y aún no concilias su estado. Se quita al conciliarlo
   (o con **Omitir** en el sitio).
 - **💳 Pagos por hacer**: faltan 3 días o menos para la fecha límite y no has pagado completo. Se quita al

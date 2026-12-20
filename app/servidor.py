@@ -804,7 +804,7 @@ RUTAS_POST = {
 
 class Manejador(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        if "/api/" in (args[0] if args else ""):
+        if "/api/" in (str(args[0]) if args else ""):
             sys.stdout.write(f"{datetime.now():%H:%M:%S} {fmt % args}\n")
 
     def responder(self, codigo: int, cuerpo: bytes, tipo: str):

@@ -2,7 +2,7 @@
 
 Lee los gastos capturados desde el Atajo de iPhone (iCloud Drive/Gastos/gastos.csv),
 los MSI iniciales, los gastos fijos y la configuración; calcula periodos (15 a 14)
-y ciclos de cada tarjeta (corte a corte); escribe el Excel y la página web.
+y ciclos de cada tarjeta (corte a corte); escribe el Excel y prepara los datos del sitio.
 
 Uso:  python app/generar.py
 """
@@ -26,7 +26,6 @@ CONFIG = RAIZ / "config.json"
 MSI_INICIALES = RAIZ / "data" / "msi_iniciales.csv"
 PAGOS = RAIZ / "data" / "pagos.json"    # pagos a tarjetas y montos reales de cada estado de cuenta
 SALIDA = RAIZ / "reporte"
-PLANTILLA_WEB = rutas.CODIGO / "app" / "plantilla.html"
 EJEMPLO_CONFIG = rutas.CODIGO / "config.ejemplo.json"
 
 ENCABEZADO_GASTOS = "fecha|tarjeta|categoria|descripcion|monto|meses"
@@ -639,27 +638,6 @@ def escribir_excel(cfg, movs: list[Movimiento], msi: list[dict], periodos: list[
         print(f"  ! El Excel estaba abierto; se guardó como {alterna.name}")
 
 
-# ---------------------------------------------------------------- web
-
-def escribir_web(cfg, movs, msi, periodos, avisos, hoy: date, ruta: Path):
-    datos = {
-        "generado": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "hoy": hoy.isoformat(),
-        "presupuesto": cfg["presupuesto_periodo"],
-        "tarjetas": [{k: t.get(k) for k in ("nombre", "tipo", "corte", "dias_para_pagar")} for t in cfg["tarjetas"] if t.get("activa", True)],
-        "categorias": [c["nombre"] for c in cfg["categorias"]],
-        "periodos": periodos,
-        "movimientos": [{**asdict(m), "fecha": m.fecha.isoformat()} for m in movs],
-        "msi": msi,
-        "avisos": avisos,
-    }
-    html = PLANTILLA_WEB.read_text(encoding="utf-8")
-    json_txt = json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")
-    html = html.replace("/*__DATOS__*/null", json_txt)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(html, encoding="utf-8")
-
-
 # ---------------------------------------------------------------- para el sitio web (servidor.py)
 
 def calcular(escribir_archivos_iphone: bool = True) -> dict:
@@ -721,7 +699,6 @@ def main():
 
     escribir_catalogo(cfg, carpeta, gastos, movs)
     escribir_excel(cfg, movs, msi, periodos, SALIDA / "Reporte Gastos.xlsx")
-    escribir_web(cfg, movs, msi, periodos, avisos, hoy, SALIDA / "index.html")
 
     actual = next(p for p in periodos if p["estado"] == "actual")
     total = sum(m.monto for m in movs if m.periodo == actual["id"] and not m.aparte)
@@ -730,7 +707,7 @@ def main():
     print(f"Periodo actual {actual['etiqueta']}: ${total:,.2f} de ${cfg['presupuesto_periodo']:,.2f}")
     for a in avisos:
         print("  ! " + a)
-    print(f"Listo → {SALIDA / 'index.html'}")
+    print(f"Listo → {SALIDA / 'Reporte Gastos.xlsx'}")
     try:
         import alertas
         texto = alertas.escribir_alertas()["texto"]

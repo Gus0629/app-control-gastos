@@ -5,7 +5,7 @@
   Control de Gastos resumen         → tarea programada: resumen.txt (con comentario de Claude si está)
   Control de Gastos agente-datos …  → lo usa el agente (igual que python app/agente_datos.py …)
   Control de Gastos conciliar …     → lo usa el agente (igual que python app/conciliar.py …)
-  Control de Gastos generar         → Excel y reporte estático
+  Control de Gastos generar         → Excel del reporte
   Control de Gastos instalar-tareas | quitar-tareas
 """
 from __future__ import annotations

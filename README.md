@@ -49,7 +49,7 @@ Requisitos: **Python 3.10+** en Windows o Mac, más lo anterior.
 5. Opcional: compras a meses que ya traías: **📅 Meses sin intereses › ＋ Compra a meses anterior** (se guardan en
    `data/msi_iniciales.csv`, con el formato de `data/msi_iniciales.ejemplo.csv`).
 6. Arma el Atajo en el iPhone: **[ATAJO.md](ATAJO.md)**.
-7. Opcional, notificaciones en el iPhone: corre `instalar_tareas.ps1` y sigue **[ALERTAS.md](ALERTAS.md)**.
+7. Opcional, notificaciones en el iPhone: corre `instalar_tareas.ps1` y sigue **[ATAJO.md › Notificaciones](ATAJO.md#notificaciones-en-el-iphone)**.
 
 `config.json`, `data/msi_iniciales.csv`, los estados de cuenta, el Excel y los resultados del agente están
 en `.gitignore`: tus datos no se suben al repositorio.
@@ -89,7 +89,7 @@ presupuesto incluye la renta"), agrégalo en `notas_agente` dentro de `config.js
 | `app/tareas.py` | Tareas programadas de la app instalada (Programador de tareas / launchd) |
 | `app/claude_local.py` | Detecta Claude Code y prepara el agente en la app instalada |
 | `empaquetado/` | Receta de PyInstaller, instalador de Windows (Inno Setup) e ícono |
-| `abrir_sitio.bat` / `actualizar.bat` | Abrir el sitio / regenerar el reporte estático y el Excel |
+| `abrir_sitio.bat` / `actualizar.bat` | Abrir el sitio / regenerar el Excel del reporte |
 | `instalar_tareas.ps1` | Tareas programadas de Windows para las notificaciones (modo proyecto) |
 
 ## Licencia

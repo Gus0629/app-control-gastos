@@ -1,5 +1,5 @@
 @echo off
-rem Recalcula el reporte con lo capturado desde el iPhone y lo abre.
+rem Recalcula con lo capturado desde el iPhone y abre el Excel del reporte (sin abrir el sitio).
 cd /d "%~dp0"
 python app\generar.py
 if errorlevel 1 (
@@ -8,4 +8,4 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "" "reporte\index.html"
+start "" "reporte\Reporte Gastos.xlsx"

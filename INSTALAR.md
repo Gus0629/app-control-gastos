@@ -78,7 +78,7 @@ Todo se puede cambiar después en **⚙️ Ajustes**. Ahí también puedes agreg
 
 Para registrar un gasto, toca el atajo: te pregunta tarjeta, monto, categoría y descripción, y te dice cuánto te queda.
 
-**Opcional:** si quieres que el iPhone te avise cómo vas cada noche, sigue [ALERTAS.md](ALERTAS.md).
+**Opcional:** si quieres que el iPhone te avise cómo vas cada noche, sigue [ATAJO.md › Notificaciones](ATAJO.md#notificaciones-en-el-iphone).
 
 ---
 

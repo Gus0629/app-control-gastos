@@ -16,7 +16,6 @@ ES_WIN = sys.platform == "win32"
 
 datas = [
     (str(RAIZ / "app" / "web" / "index.html"), "app/web"),
-    (str(RAIZ / "app" / "plantilla.html"), "app"),
     (str(RAIZ / "config.ejemplo.json"), "."),
 ]
 for skill in (RAIZ / ".claude" / "skills").iterdir():

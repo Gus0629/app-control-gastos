@@ -1,4 +1,4 @@
-# Crea las dos tareas programadas de Windows que dejan los avisos para el iPhone (ver ALERTAS.md):
+# Crea las dos tareas programadas de Windows que dejan los avisos para el iPhone (ver ATAJO.md, Notificaciones):
 #   - "Control de Gastos - alertas": desde las 8:30, cada 30 min (alertas.txt y estado.json)
 #   - "Control de Gastos - resumen diario": 20:30 (resumen.txt con comentario de Sonnet)
 # Si la laptop estaba apagada a esa hora, corren en cuanto se prende.
